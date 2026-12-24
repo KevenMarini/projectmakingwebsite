@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 
 /**
- * Crisp white first-visit brand loader for ProjectJuniors (sessionStorage gated).
+ * Crisp white first-visit brand loader for ProjectJr (sessionStorage gated).
  */
 export const Preloader: React.FC = () => {
   const [show, setShow] = useState(() => {
@@ -50,7 +50,7 @@ export const Preloader: React.FC = () => {
             </motion.div>
             <div className="flex flex-col items-center gap-2">
               <span className="font-display text-xl font-extrabold tracking-[-0.03em] text-navy-900">
-                Project<span className="text-brand-600">Juniors</span>
+                Project<span className="text-brand-600">Jr</span>
               </span>
               <div className="h-1 w-36 overflow-hidden rounded-full bg-slate-100">
                 <motion.div

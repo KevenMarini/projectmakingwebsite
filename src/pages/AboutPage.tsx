@@ -8,8 +8,8 @@ export const AboutPage: React.FC = () => {
   return (
     <>
       <SeoHead
-        title="About ProjectJuniors"
-        description="Meet ProjectJuniors — a creative engineering workshop built by young innovators working across electronics, embedded systems, and modern web development."
+        title="About ProjectJr"
+        description="Meet ProjectJr — a creative engineering workshop built by young innovators working across electronics, embedded systems, and modern web development."
       />
 
       <section className="relative bg-white pt-32 pb-24 overflow-hidden">
@@ -18,9 +18,9 @@ export const AboutPage: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-6">
               <SectionHeading
-                eyebrow="About ProjectJuniors"
+                eyebrow="About ProjectJr"
                 title="Creative engineering built by young innovators."
-                description="ProjectJuniors is an independent engineering and digital development workshop built to turn ideas into working hardware prototypes and clean web solutions."
+                description="ProjectJr is an independent engineering and digital development workshop built to turn ideas into working hardware prototypes and clean web solutions."
               />
               <div className="mt-6 space-y-4 text-slate-600 leading-relaxed text-sm sm:text-base">
                 <p>
@@ -55,7 +55,7 @@ export const AboutPage: React.FC = () => {
               <div className="overflow-hidden rounded-3xl border border-slate-200 shadow-soft-lg bg-skywash-50">
                 <img
                   src="/images/workshop-desk.jpg"
-                  alt="ProjectJuniors electronics workshop desk"
+                  alt="ProjectJr electronics workshop desk"
                   className="w-full h-auto object-cover"
                 />
               </div>

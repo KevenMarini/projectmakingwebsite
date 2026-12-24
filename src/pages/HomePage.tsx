@@ -48,7 +48,7 @@ export const HomePage: React.FC = () => {
     <>
       <SeoHead
         title="Ideas. Projects. Built."
-        description="Got an idea? Let's bring it to life. ProjectJuniors builds Arduino circuits, ESP32 embedded systems, IoT prototypes, and custom websites."
+        description="Got an idea? Let's bring it to life. ProjectJr builds Arduino circuits, ESP32 embedded systems, IoT prototypes, and custom websites."
       />
 
       {/* ===================================================================== */}
@@ -616,7 +616,7 @@ export const HomePage: React.FC = () => {
               <div className="overflow-hidden rounded-3xl border border-slate-200 shadow-soft-lg bg-skywash-50">
                 <img
                   src="/images/workshop-desk.jpg"
-                  alt="ProjectJuniors bright electronics and web engineering workshop desk"
+                  alt="ProjectJr bright electronics and web engineering workshop desk"
                   loading="lazy"
                   className="w-full h-auto object-cover"
                 />
@@ -641,7 +641,7 @@ export const HomePage: React.FC = () => {
               className="lg:col-span-6"
             >
               <SectionHeading
-                eyebrow="About ProjectJuniors"
+                eyebrow="About ProjectJr"
                 title="A creative engineering workshop built by young innovators."
                 description="We work across Arduino circuits, ESP32 embedded systems, prototyping, and custom web development — helping students, makers, researchers, startups, and small businesses turn concepts into functional products."
               />

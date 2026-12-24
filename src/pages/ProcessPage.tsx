@@ -15,7 +15,7 @@ export const ProcessPage: React.FC = () => {
     <>
       <SeoHead
         title="Our Process"
-        description="See how ProjectJuniors turns ideas into working prototypes and websites through six clear engineering stages."
+        description="See how ProjectJr turns ideas into working prototypes and websites through six clear engineering stages."
       />
 
       <section className="relative bg-white pt-32 pb-20 overflow-hidden">
@@ -50,7 +50,7 @@ export const ProcessPage: React.FC = () => {
         <div className="mx-auto max-w-3xl px-5 sm:px-6 lg:px-8">
           <SectionHeading
             eyebrow="Common Questions"
-            title="Working with ProjectJuniors."
+            title="Working with ProjectJr."
             align="center"
           />
 

@@ -2,7 +2,7 @@ import React from 'react';
 
 /**
  * Realistic, physically shaded transparent-background vector illustrations of
- * actual electronics hardware components for ProjectJuniors.
+ * actual electronics hardware components for ProjectJr.
  */
 
 export const ArduinoUnoArt: React.FC<{ className?: string }> = ({ className = '' }) => (

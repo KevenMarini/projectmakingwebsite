@@ -1,4 +1,4 @@
-# ProjectJuniors — Creative Hardware & Digital Engineering Studio
+# ProjectJr — Creative Hardware & Digital Engineering Studio
 
 > **Ideas. Projects. Built.**
 

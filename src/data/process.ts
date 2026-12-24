@@ -78,7 +78,7 @@ export const processFaqs = [
   {
     question: 'Who supplies the electronic components for hardware builds?',
     answer:
-      'Either approach works. In Step 3 of the enquiry form, tell us whether you want ProjectJuniors to source components or whether you already have parts ready to ship or use.',
+      'Either approach works. In Step 3 of the enquiry form, tell us whether you want ProjectJr to source components or whether you already have parts ready to ship or use.',
   },
   {
     question: 'Are the portfolio projects shown on this site real completed builds?',

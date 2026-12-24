@@ -7,7 +7,7 @@ function getMailConfig() {
   const secure = process.env.SMTP_SECURE === 'true';
   const user = process.env.SMTP_USER?.trim();
   const pass = process.env.SMTP_PASS?.trim();
-  const from = process.env.FROM_EMAIL?.trim() || 'ProjectJuniors <hello@projectjuniors.example>';
+  const from = process.env.FROM_EMAIL?.trim() || 'ProjectJr <hello@projectjr.example>';
   const adminEmail = process.env.ADMIN_EMAIL?.trim() || '';
 
   const configured = Boolean(host && user && pass);
@@ -43,8 +43,8 @@ export async function sendEnquiryNotifications(enquiry, attachmentCount) {
     customerAck: 'skipped_unconfigured',
   };
 
-  const adminSubject = `[ProjectJuniors Enquiry ${enquiry.reference_id}] ${enquiry.project_title}`;
-  const ackSubject = `ProjectJuniors received your project enquiry (${enquiry.reference_id})`;
+  const adminSubject = `[ProjectJr Enquiry ${enquiry.reference_id}] ${enquiry.project_title}`;
+  const ackSubject = `ProjectJr received your project enquiry (${enquiry.reference_id})`;
 
   if (!config.configured) {
     if (config.adminEmail) {
@@ -86,7 +86,7 @@ export async function sendEnquiryNotifications(enquiry, attachmentCount) {
         to: config.adminEmail,
         subject: adminSubject,
         text: [
-          `New project enquiry received on ProjectJuniors.`,
+          `New project enquiry received on ProjectJr.`,
           `Reference: ${enquiry.reference_id}`,
           `Category: ${enquiry.category}`,
           `Title: ${enquiry.project_title}`,
@@ -143,7 +143,7 @@ export async function sendEnquiryNotifications(enquiry, attachmentCount) {
       text: [
         `Hi ${enquiry.full_name},`,
         ``,
-        `Thank you for reaching out to ProjectJuniors. We have received your project requirements and assigned reference ID ${enquiry.reference_id}.`,
+        `Thank you for reaching out to ProjectJr. We have received your project requirements and assigned reference ID ${enquiry.reference_id}.`,
         ``,
         `Project: ${enquiry.project_title}`,
         `Category: ${enquiry.category}`,
@@ -151,7 +151,7 @@ export async function sendEnquiryNotifications(enquiry, attachmentCount) {
         ``,
         `Our next step is to review technical feasibility and respond to schedule a quick discussion.`,
         ``,
-        `— ProjectJuniors`,
+        `— ProjectJr`,
         `Ideas. Projects. Built.`,
       ].join('\n'),
       html: `

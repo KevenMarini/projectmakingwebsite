@@ -49,7 +49,7 @@ const AnimatedRoutes: React.FC = () => {
                   Looks like that circuit isn&apos;t connected.
                 </h1>
                 <a href="/" className="font-bold text-brand-600 hover:underline text-sm">
-                  Back to ProjectJuniors Home →
+                  Back to ProjectJr Home →
                 </a>
               </div>
             }

@@ -284,7 +284,7 @@ export const StartProjectPage: React.FC = () => {
   if (receipt) {
     return (
       <>
-        <SeoHead title="Enquiry Received" description="Your ProjectJuniors enquiry has been saved." />
+        <SeoHead title="Enquiry Received" description="Your ProjectJr enquiry has been saved." />
         <section className="bg-skywash-50 pt-32 pb-24 px-5 sm:px-6 lg:px-8 min-h-[85vh]">
           <motion.div
             initial={{ opacity: 0, scale: 0.94, y: 16 }}
@@ -367,7 +367,7 @@ export const StartProjectPage: React.FC = () => {
     <>
       <SeoHead
         title="Start Your Project"
-        description="Submit your Arduino, ESP32, embedded firmware, PCB, or website requirements to ProjectJuniors."
+        description="Submit your Arduino, ESP32, embedded firmware, PCB, or website requirements to ProjectJr."
       />
 
       <section className="relative bg-skywash-50 pt-32 pb-24 overflow-hidden">

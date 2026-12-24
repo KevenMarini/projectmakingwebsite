@@ -23,7 +23,7 @@ export const ServicesPage: React.FC = () => {
     <>
       <SeoHead
         title="Services"
-        description="Explore ProjectJuniors services across Arduino, ESP32, PCB design, Embedded C firmware, robotics, IoT hardware, and custom web applications."
+        description="Explore ProjectJr services across Arduino, ESP32, PCB design, Embedded C firmware, robotics, IoT hardware, and custom web applications."
       />
 
       <section className="relative bg-white pt-32 pb-16 overflow-hidden">

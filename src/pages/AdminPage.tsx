@@ -192,7 +192,7 @@ export const AdminPage: React.FC = () => {
   if (!authenticated) {
     return (
       <>
-        <SeoHead title="Studio Admin Login" description="ProjectJuniors private enquiry portal." />
+        <SeoHead title="Studio Admin Login" description="ProjectJr private enquiry portal." />
         <section className="bg-skywash-50 pt-36 pb-24 px-5 min-h-[85vh]">
           <div className="mx-auto max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-soft-lg">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 border border-brand-200 text-brand-600 mb-5">
@@ -247,14 +247,14 @@ export const AdminPage: React.FC = () => {
 
   return (
     <>
-      <SeoHead title="Studio Admin Dashboard" description="Manage ProjectJuniors enquiries." />
+      <SeoHead title="Studio Admin Dashboard" description="Manage ProjectJr enquiries." />
       <section className="bg-skywash-50 pt-28 pb-20 min-h-[85vh]">
         <div className="mx-auto max-w-7xl px-5 sm:px-6 lg:px-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
             <div>
               <div className="inline-flex items-center gap-2 tech-label font-semibold text-brand-700 mb-1">
                 <ShieldCheck className="h-4 w-4" />
-                ProjectJuniors Admin
+                ProjectJr Admin
               </div>
               <h1 className="font-display text-3xl font-extrabold text-navy-900">Enquiry Management</h1>
             </div>

@@ -21,7 +21,7 @@ export const ProjectsPage: React.FC = () => {
     <>
       <SeoHead
         title="Projects & Sample Showcase"
-        description="Browse ProjectJuniors engineering sample projects across hardware, embedded systems, IoT, robotics, automation, and web development."
+        description="Browse ProjectJr engineering sample projects across hardware, embedded systems, IoT, robotics, automation, and web development."
       />
 
       <section className="relative bg-white pt-32 pb-24 overflow-hidden">
@@ -30,7 +30,7 @@ export const ProjectsPage: React.FC = () => {
           <SectionHeading
             eyebrow="Our Work"
             title="Project showcase & blueprints."
-            description="Filter engineering concepts by domain. Every card illustrates how ProjectJuniors structures hardware, firmware, and web builds."
+            description="Filter engineering concepts by domain. Every card illustrates how ProjectJr structures hardware, firmware, and web builds."
           />
 
           <div className="mt-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs sm:text-sm text-amber-900 max-w-3xl">

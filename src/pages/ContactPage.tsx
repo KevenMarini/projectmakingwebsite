@@ -52,8 +52,8 @@ export const ContactPage: React.FC = () => {
   return (
     <>
       <SeoHead
-        title="Contact ProjectJuniors"
-        description="Reach ProjectJuniors via email, WhatsApp, LinkedIn, Instagram, or submit a detailed project enquiry."
+        title="Contact ProjectJr"
+        description="Reach ProjectJr via email, WhatsApp, LinkedIn, Instagram, or submit a detailed project enquiry."
       />
 
       <section className="relative bg-white pt-32 pb-24 overflow-hidden">

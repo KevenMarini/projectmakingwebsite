@@ -6,7 +6,7 @@ interface BrandLogoProps {
 }
 
 /**
- * Clean, memorable ProjectJuniors typographic wordmark with a crisp electric-blue
+ * Clean, memorable ProjectJr typographic wordmark with a crisp electric-blue
  * circuit-node emblem inspired by hardware pins and modern maker culture.
  */
 export const BrandLogo: React.FC<BrandLogoProps> = ({ compact = false, className = '' }) => {
@@ -36,7 +36,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ compact = false, className
       </span>
       <span className="flex flex-col leading-none">
         <span className="font-display text-[1.15rem] font-extrabold tracking-[-0.03em] text-navy-900">
-          Project<span className="text-brand-600">Juniors</span>
+          Project<span className="text-brand-600">Jr</span>
         </span>
         {!compact && (
           <span className="font-mono text-[9px] font-medium tracking-[0.14em] text-slate-500 uppercase mt-0.5">
