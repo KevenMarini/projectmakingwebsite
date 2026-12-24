@@ -31,8 +31,8 @@ export const ServicesPage: React.FC = () => {
         <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-6 lg:px-8">
           <SectionHeading
             eyebrow="What We Build"
-            title="Engineering services across hardware & software."
-            description="Filter by category below to explore capabilities, example builds, and deliverables — or pitch a custom idea spanning multiple disciplines."
+            title="School, college & small custom projects."
+            description="Browse what we can help build — from Arduino science models and ESP32 mini-projects to simple websites and other feasible ideas."
           />
 
           <div className="mt-9 flex flex-wrap gap-2.5">

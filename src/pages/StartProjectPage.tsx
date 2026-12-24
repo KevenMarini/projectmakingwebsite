@@ -375,8 +375,8 @@ export const StartProjectPage: React.FC = () => {
         <div className="relative z-10 mx-auto max-w-4xl px-5 sm:px-6 lg:px-8">
           <SectionHeading
             eyebrow="Start Your Project"
-            title="Tell us what you want to build."
-            description="Complete the 5-step brief below. Upload sketches or diagrams, review everything, and get an instant reference ID."
+            title="Tell us what you need built."
+            description="Whether it's a school model, college mini-project, or another small idea — share your requirements below and we'll check feasibility, parts, and timeline."
           />
 
           {/* Animated Stepper */}

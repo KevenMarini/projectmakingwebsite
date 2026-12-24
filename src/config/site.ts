@@ -7,7 +7,7 @@ export const siteConfig = {
   tagline: 'Ideas. Projects. Built.',
   statusText: 'Open for Project Collaborations',
   description:
-    'A creative engineering and digital development studio built by young innovators — turning ideas into working Arduino prototypes, embedded systems, IoT devices, and custom websites.',
+    'We build small, practical projects for school students, college students, and everyday makers — from Arduino circuits and ESP32 setups to simple websites and other ideas if feasible.',
   contact: {
     email: 'hello@projectjr.example',
     whatsappNumber: '+91 00000 00000',

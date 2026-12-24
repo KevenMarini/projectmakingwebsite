@@ -9,7 +9,7 @@ export const AboutPage: React.FC = () => {
     <>
       <SeoHead
         title="About ProjectJr"
-        description="Meet ProjectJr — a creative engineering workshop built by young innovators working across electronics, embedded systems, and modern web development."
+        description="Meet ProjectJr — a friendly workshop building small school, college, electronics, Arduino, ESP32, and web projects whenever feasible."
       />
 
       <section className="relative bg-white pt-32 pb-24 overflow-hidden">
@@ -19,19 +19,21 @@ export const AboutPage: React.FC = () => {
             <div className="lg:col-span-6">
               <SectionHeading
                 eyebrow="About ProjectJr"
-                title="Creative engineering built by young innovators."
-                description="ProjectJr is an independent engineering and digital development workshop built to turn ideas into working hardware prototypes and clean web solutions."
+                title="Small projects for school, college, and everyday ideas."
+                description="ProjectJr is an independent workshop focused on building practical, working projects — from school science demos and college mini-projects to simple websites and custom ideas if feasible."
               />
               <div className="mt-6 space-y-4 text-slate-600 leading-relaxed text-sm sm:text-base">
                 <p>
-                  We love building real things that light up, move, sense, and connect. Whether you
-                  are a student bringing a project idea to life, a startup testing a prototype, a
-                  researcher wiring an instrumentation rig, or a business needing a crisp website —
-                  we make technology approachable.
+                  Whether you are a school student preparing a science exhibition model, a college
+                  student needing a working Arduino or ESP32 mini-project, or someone with a small
+                  electronics or website idea — send it our way and we&apos;ll see if we can build
+                  it within your budget and timeline.
                 </p>
                 <p>
-                  No inflated claims, no confusing jargon — just honest feasibility discussions,
-                  practical electronics, clean Embedded C firmware, and modern web development.
+                  We keep things honest and simple: no inflated claims, no confusing jargon, and
+                  straightforward communication. If a project is feasible, we build it cleanly and
+                  help you understand how it works; if something isn&apos;t doable in time, we&apos;ll
+                  tell you upfront.
                 </p>
               </div>
               <div className="mt-8 flex flex-wrap gap-3.5">

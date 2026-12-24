@@ -48,7 +48,7 @@ export const serviceCategories: {
     code: 'CAT // 04',
     label: 'Custom Project Development',
     summary:
-      'Unique interdisciplinary ideas that combine electronics, firmware, software, or experimental prototyping beyond standard categories.',
+      'School models, college mini-projects, science fair builds, or unique ideas — if it is feasible with our tools and timeline, let us build it together.',
   },
 ];
 
@@ -169,9 +169,9 @@ export const servicesData: ServiceItem[] = [
     categoryCode: 'CAT // D',
     title: 'Custom & Hybrid Project Builds',
     shortDescription:
-      'Have a unique hardware-plus-software concept or experimental prototype that does not fit standard boxes? Let us scope and build it together.',
+      'Have a school project, college mini-project, or unique idea outside standard categories? Share it and we will check if it is feasible.',
     fullDescription:
-      'Many compelling ideas sit right at the boundary between disciplines—a sensor rig paired with a web dashboard, an automated test jig, or a research proof-of-concept with custom firmware. We work collaboratively from concept breakdown through iterative prototyping and practical verification.',
+      'Many great small projects sit right between hardware and software — a science exhibition demo, a mini-project sensor rig with a simple web page, or a custom hobby build. Send us the topic or rough idea and we will give you an honest feasibility check, simple build plan, and clean handoff.',
     enquiryCategory: 'Other / Custom Project',
     visualType: 'custom',
     includedItems: [

@@ -22,7 +22,7 @@ export const processSteps: ProcessStep[] = [
     title: 'DISCUSSION',
     shortLabel: 'Technical Review',
     description:
-      'We review feasibility, clarify technical details, discuss component availability, timeline expectations, and realistic budget range.',
+      'We honestly check if your school, college, or custom project is feasible — reviewing parts, deadline, technical difficulty, and realistic budget.',
     deliverable: 'Feasibility notes & clarifying questions',
     typicalOutput: 'Direct email or WhatsApp engineering discussion',
   },
@@ -66,23 +66,33 @@ export const processSteps: ProcessStep[] = [
 
 export const processFaqs = [
   {
-    question: 'Do I need a finished circuit diagram before reaching out?',
+    question: 'Do you take school and college projects?',
     answer:
-      'Not at all. A plain description of what you want the final product to do is enough to start. Sketches, reference links, or existing code can be attached in Step 2 if you have them.',
+      'Yes! Small school science exhibition models, college mini-projects, Arduino/ESP32 setups, and simple websites are a big part of what ProjectJr builds — as long as the project is feasible within your deadline and budget.',
   },
   {
-    question: 'Can you help with only one part of my project (e.g. just firmware or PCB layout)?',
+    question: 'What if I am not sure whether my project idea is possible?',
     answer:
-      'Yes. You can select whether you need complete end-to-end development or assistance with a specific subsystem such as Embedded C firmware, debugging, PCB design, or a web dashboard.',
+      'Just send a quick description or rough sketch through the Start Your Project form. We will give you an honest answer on feasibility, suggest simpler alternatives if needed, and share a realistic estimate before you commit.',
+  },
+  {
+    question: 'Do I need a finished circuit diagram before reaching out?',
+    answer:
+      'Not at all. A plain description of what you want the project to do is enough to start. Sketches, topic sheets, or existing code can be attached in Step 2 if you have them.',
+  },
+  {
+    question: 'Can you help with only one part of my project (e.g. just code or wiring)?',
+    answer:
+      'Yes. You can select whether you need a complete working project or help with just a specific part like Arduino/ESP32 coding, fixing an existing circuit, PCB layout, or a simple web page.',
   },
   {
     question: 'Who supplies the electronic components for hardware builds?',
     answer:
-      'Either approach works. In Step 3 of the enquiry form, tell us whether you want ProjectJr to source components or whether you already have parts ready to ship or use.',
+      'Either approach works. In Step 3 of the enquiry form, tell us whether you want ProjectJr to source components or whether you already have parts ready to use.',
   },
   {
-    question: 'Are the portfolio projects shown on this site real completed builds?',
+    question: 'Are the sample projects shown on this site real completed builds?',
     answer:
-      'No—and we are transparent about it. Every project currently listed in the showcase is explicitly labelled as a SAMPLE CONCEPT blueprint demonstrating how we document architecture, hardware, and workflow until real case studies are added.',
+      'No — and we are transparent about it. Every project currently listed in the showcase is clearly labelled as a Sample Project placeholder until real builds are added.',
   },
 ];

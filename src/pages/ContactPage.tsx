@@ -61,8 +61,8 @@ export const ContactPage: React.FC = () => {
         <div className="relative z-10 mx-auto max-w-6xl px-5 sm:px-6 lg:px-8">
           <SectionHeading
             eyebrow="Contact"
-            title="Let's talk about your idea."
-            description="Have a quick question about an Arduino build, ESP32 sensor, or website? Reach out through any channel below."
+            title="Got a project? Ask if it's doable."
+            description="Need a school science project, college mini-project, Arduino circuit, or simple website? Message us anytime and we'll give you an honest answer."
           />
 
           <div className="mt-6 inline-flex items-start gap-2.5 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-xs text-brand-900 max-w-2xl">
