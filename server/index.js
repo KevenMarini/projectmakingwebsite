@@ -156,6 +156,18 @@ app.get(
   })
 );
 
+// Public catalog of Main-Admin-managed Schools, Colleges & Areas (zero private data)
+app.get(
+  '/api/public/catalog',
+  wrap(async (_req, res) => {
+    const [areas, institutions] = await Promise.all([
+      store.listAreas(),
+      store.listInstitutions(),
+    ]);
+    res.json({ areas, institutions });
+  })
+);
+
 app.get(
   '/api/enquiries/track/:referenceId',
   wrap(async (req, res) => {
@@ -184,6 +196,7 @@ app.get(
         progress_percent: Number(row.progress_percent ?? STAGE_PROGRESS_DEFAULT[row.status] ?? 5),
         estimated_delivery: row.estimated_delivery || '',
         public_summary: row.public_summary || '',
+        assigned_admin_name: row.pool_status === 'claimed' ? row.assigned_admin_name || '' : '',
         budget_range: row.budget_range,
         timeline: row.timeline,
         created_at: row.created_at,
@@ -222,6 +235,10 @@ app.post('/api/enquiries', enquiryLimiter, (req, res) => {
         email: cleanText(body.email, 180).toLowerCase(),
         phone: cleanText(body.phone, 40),
         organization: cleanText(body.organization, 160),
+        institution_kind: cleanText(body.institutionKind, 20),
+        institution_id: body.institutionId ? Number(body.institutionId) || null : null,
+        area_id: body.areaId ? Number(body.areaId) || null : null,
+        area_name: cleanText(body.areaName, 120),
       };
 
       const errors = {};
@@ -374,6 +391,27 @@ app.post('/api/admin/logout', (_req, res) => {
 // Main Admin can view/edit everything!
 // ============================================================================
 
+function normMatch(str = '') {
+  return String(str).toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+}
+
+function doesAdminMatchEnquiry(admin, enquiry) {
+  if (!admin || !enquiry || admin.role === 'main') return false;
+  if (admin.institution_id && enquiry.institution_id && Number(admin.institution_id) === Number(enquiry.institution_id)) {
+    return true;
+  }
+  if (admin.institution_name && enquiry.organization && normMatch(admin.institution_name) === normMatch(enquiry.organization)) {
+    return true;
+  }
+  if (admin.area_id && enquiry.area_id && Number(admin.area_id) === Number(enquiry.area_id)) {
+    return true;
+  }
+  if (admin.area_name && enquiry.area_name && normMatch(admin.area_name) === normMatch(enquiry.area_name)) {
+    return true;
+  }
+  return false;
+}
+
 function getPoolStatus(row) {
   return row.pool_status || (row.assigned_admin_id ? 'claimed' : 'available');
 }
@@ -385,7 +423,7 @@ function canAdminAccessProject(admin, project) {
   if (pool === 'claimed') {
     return Number(project.assigned_admin_id) === Number(admin.uid);
   }
-  return true; // available / dropped visible to all admins
+  return true;
 }
 
 function canAdminModifyProject(admin, project) {
@@ -408,47 +446,60 @@ app.get(
   '/api/admin/enquiries',
   requireAdmin,
   wrap(async (req, res) => {
-    const rawView = cleanText(req.query.view, 32) || (req.admin.role === 'main' ? 'all_master' : 'available');
+    const rawView = cleanText(req.query.view, 32) || (req.admin.role === 'main' ? 'all_master' : 'matched');
     const rawStatus = cleanText(req.query.status, 32);
     const statusFilter = rawStatus && VALID_STATUSES.has(rawStatus) ? rawStatus : '';
 
-    const allRows = await store.listEnquiries(statusFilter);
+    const [allRows, activeAdmins] = await Promise.all([
+      store.listEnquiries(statusFilter),
+      store.listActiveAdminDirectory(),
+    ]);
     const isMain = req.admin.role === 'main';
     const myUid = Number(req.admin.uid);
+    const me = activeAdmins.find((a) => Number(a.id) === myUid) || { role: req.admin.role };
+    const subAdmins = activeAdmins.filter((a) => a.role !== 'main');
 
-    // Pool counts visible to this admin (sub-admins never see counts leaking other admins' private titles)
+    const annotate = (row) => {
+      const matchedAdmins = subAdmins.filter((a) => doesAdminMatchEnquiry(a, row));
+      const ps = getPoolStatus(row);
+      const passedOn = Boolean(row.passed_on);
+      const isRestrictedToMatched = ps === 'available' && !passedOn && matchedAdmins.length > 0;
+      const matchedToMe = !isMain && isRestrictedToMatched && doesAdminMatchEnquiry(me, row);
+      return { row, ps, matchedAdmins, isRestrictedToMatched, matchedToMe };
+    };
+
+    const annotated = allRows.map(annotate);
+
     const poolCounts = {
+      matched: 0,
       available: 0,
       dropped: 0,
       mine: 0,
       transfers: 0,
       all_master: allRows.length,
     };
-    for (const r of allRows) {
-      const ps = getPoolStatus(r);
-      if (ps === 'available') poolCounts.available += 1;
-      if (ps === 'dropped') poolCounts.dropped += 1;
-      if (ps === 'claimed' && Number(r.assigned_admin_id) === myUid) poolCounts.mine += 1;
-      if (Number(r.transfer_to_admin_id) === myUid) poolCounts.transfers += 1;
+    for (const a of annotated) {
+      if (a.matchedToMe) poolCounts.matched += 1;
+      if (a.ps === 'available' && (isMain || !a.isRestrictedToMatched)) poolCounts.available += 1;
+      if (a.ps === 'dropped') poolCounts.dropped += 1;
+      if (a.ps === 'claimed' && Number(a.row.assigned_admin_id) === myUid) poolCounts.mine += 1;
+      if (Number(a.row.transfer_to_admin_id) === myUid) poolCounts.transfers += 1;
     }
 
-    // Strict pool & isolation filter
-    const filtered = allRows.filter((row) => {
-      const ps = getPoolStatus(row);
+    const filtered = annotated.filter(({ row, ps, isRestrictedToMatched, matchedToMe }) => {
       const isMine = ps === 'claimed' && Number(row.assigned_admin_id) === myUid;
       const isIncomingTransfer = Number(row.transfer_to_admin_id) === myUid;
 
-      if (rawView === 'available') return ps === 'available';
+      if (rawView === 'matched') return isMain ? isRestrictedToMatched : matchedToMe;
+      if (rawView === 'available') return ps === 'available' && (isMain || !isRestrictedToMatched);
       if (rawView === 'dropped') return ps === 'dropped';
       if (rawView === 'mine') return isMine;
       if (rawView === 'transfers') return isIncomingTransfer;
-      if (rawView === 'claimed_all') return isMain ? ps === 'claimed' : isMine;
-      // default / all_master
-      return isMain ? true : ps === 'available' || ps === 'dropped' || isMine || isIncomingTransfer;
+      return isMain ? true : matchedToMe || (ps === 'available' && !isRestrictedToMatched) || ps === 'dropped' || isMine || isIncomingTransfer;
     });
 
     const enriched = await Promise.all(
-      filtered.map(async (row) => {
+      filtered.map(async ({ row, ps, matchedAdmins, isRestrictedToMatched }) => {
         const [attachments, emailLogs, updates, bill] = await Promise.all([
           store.listAttachmentsForEnquiry(row.id),
           store.listEmailLogsForEnquiry(row.id),
@@ -457,7 +508,9 @@ app.get(
         ]);
         return {
           ...row,
-          pool_status: getPoolStatus(row),
+          pool_status: ps,
+          matched_admin_names: matchedAdmins.map((a) => `${a.display_name} (@${a.username})`),
+          is_matched_queue: isRestrictedToMatched,
           attachments,
           emailLogs,
           updates,
@@ -468,8 +521,8 @@ app.get(
 
     const statusCounts = { total: filtered.length };
     for (const s of VALID_STATUSES) statusCounts[s] = 0;
-    for (const r of filtered) {
-      if (r.status in statusCounts) statusCounts[r.status] += 1;
+    for (const { row } of filtered) {
+      if (row.status in statusCounts) statusCounts[row.status] += 1;
     }
 
     res.json({
@@ -478,6 +531,37 @@ app.get(
       poolCounts,
       mailerConfigured: isMailerConfigured(),
     });
+  })
+);
+
+// Pass On a matched project so EVERY sub-admin from other schools/colleges/areas can see it
+app.post(
+  '/api/admin/enquiries/:id/pass-on',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const project = await store.findEnquiryById(id);
+    if (!project) return res.status(404).json({ error: 'Project not found.' });
+    if (getPoolStatus(project) !== 'available') {
+      return res.status(400).json({ error: 'Only unclaimed projects can be passed on.' });
+    }
+
+    const now = new Date().toISOString();
+    await store.updateEnquiry(id, {
+      passed_on: true,
+      passed_on_by: req.admin.sub,
+      updated_at: now,
+    });
+
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: 'pass_on_project',
+      target: project.reference_id,
+      details: 'Released from matched queue to All Available for every sub-admin',
+    });
+
+    return res.json({ ok: true });
   })
 );
 
@@ -511,6 +595,16 @@ app.post(
       transfer_to_name: '',
       transfer_note: '',
       updated_at: now,
+    });
+
+    // Auto-post public notification shown on /project-status
+    await store.addProjectUpdate({
+      enquiryId: id,
+      stage: project.status === 'submitted' ? 'under_review' : project.status,
+      title: 'Project Accepted',
+      message: `${req.admin.name} has accepted your project and will handle it from here.`,
+      authorName: req.admin.name,
+      createdAt: now,
     });
 
     await store.logActivity({
@@ -551,6 +645,15 @@ app.post(
       transfer_to_name: '',
       transfer_note: '',
       updated_at: now,
+    });
+
+    await store.addProjectUpdate({
+      enquiryId: id,
+      stage: project.status,
+      title: 'Returned to Team Queue',
+      message: 'Your project was passed back to our team queue so another builder can continue it.',
+      authorName: 'ProjectJr System',
+      createdAt: now,
     });
 
     await store.logActivity({
@@ -635,6 +738,16 @@ app.post(
       transfer_to_name: '',
       transfer_note: '',
       updated_at: now,
+    });
+
+    // Auto-post public transfer alert shown on /project-status
+    await store.addProjectUpdate({
+      enquiryId: id,
+      stage: project.status,
+      title: 'Project Transferred',
+      message: `Your project has been transferred to ${req.admin.name}.`,
+      authorName: req.admin.name,
+      createdAt: now,
     });
 
     await store.logActivity({
@@ -897,18 +1010,16 @@ app.get(
   })
 );
 
+// STRICTLY MAIN ADMIN ONLY — sub-admins can NEVER delete projects!
 app.delete(
   '/api/admin/enquiries/:id',
-  requireAdmin,
+  requireMainAdmin,
   wrap(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid enquiry ID.' });
 
     const existing = await store.findEnquiryById(id);
     if (!existing) return res.status(404).json({ error: 'Project not found.' });
-    if (req.admin.role !== 'main' && !canAdminModifyProject(req.admin, existing)) {
-      return res.status(403).json({ error: 'Only the assigned admin or Main Admin can delete this project.' });
-    }
     await store.deleteEnquiry(id);
     if (existing) {
       await store.logActivity({
@@ -985,6 +1096,11 @@ app.post(
       passwordHash: hashPassword(password),
       role: 'admin',
       createdBy: req.admin.sub,
+      institutionKind: cleanText(req.body?.institutionKind, 20),
+      institutionId: req.body?.institutionId ? Number(req.body.institutionId) || null : null,
+      institutionName: cleanText(req.body?.institutionName, 160),
+      areaId: req.body?.areaId ? Number(req.body.areaId) || null : null,
+      areaName: cleanText(req.body?.areaName, 120),
     });
 
     await store.logActivity({
@@ -1034,10 +1150,76 @@ app.patch(
       });
     }
 
+    if (req.body?.institutionKind !== undefined) patch.institutionKind = cleanText(req.body.institutionKind, 20);
+    if (req.body?.institutionId !== undefined) patch.institutionId = req.body.institutionId ? Number(req.body.institutionId) || null : null;
+    if (req.body?.institutionName !== undefined) patch.institutionName = cleanText(req.body.institutionName, 160);
+    if (req.body?.areaId !== undefined) patch.areaId = req.body.areaId ? Number(req.body.areaId) || null : null;
+    if (req.body?.areaName !== undefined) patch.areaName = cleanText(req.body.areaName, 120);
+
     if (Object.keys(patch).length > 0) {
       await store.updateAdmin(id, patch);
     }
 
+    return res.json({ ok: true });
+  })
+);
+
+// MAIN ADMIN ONLY — Areas & Schools/Colleges Management
+app.post(
+  '/api/admin/areas',
+  requireMainAdmin,
+  wrap(async (req, res) => {
+    const name = cleanText(req.body?.name, 100);
+    if (name.length < 2) return res.status(400).json({ error: 'Enter a valid area name.' });
+    const area = await store.createArea(name);
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: 'add_area',
+      target: name,
+    });
+    return res.status(201).json({ ok: true, area });
+  })
+);
+
+app.delete(
+  '/api/admin/areas/:id',
+  requireMainAdmin,
+  wrap(async (req, res) => {
+    await store.deleteArea(Number(req.params.id));
+    return res.json({ ok: true });
+  })
+);
+
+app.post(
+  '/api/admin/institutions',
+  requireMainAdmin,
+  wrap(async (req, res) => {
+    const kind = cleanText(req.body?.kind, 20).toLowerCase();
+    const name = cleanText(req.body?.name, 160);
+    const areaId = req.body?.areaId ? Number(req.body.areaId) || null : null;
+    const areaName = cleanText(req.body?.areaName, 100);
+    if (kind !== 'school' && kind !== 'college') {
+      return res.status(400).json({ error: 'Type must be school or college.' });
+    }
+    if (name.length < 2) return res.status(400).json({ error: 'Enter a valid school or college name.' });
+    const institution = await store.createInstitution({ kind, name, areaId, areaName });
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: 'add_institution',
+      target: name,
+      details: `${kind}${areaName ? ` · ${areaName}` : ''}`,
+    });
+    return res.status(201).json({ ok: true, institution });
+  })
+);
+
+app.delete(
+  '/api/admin/institutions/:id',
+  requireMainAdmin,
+  wrap(async (req, res) => {
+    await store.deleteInstitution(Number(req.params.id));
     return res.json({ ok: true });
   })
 );

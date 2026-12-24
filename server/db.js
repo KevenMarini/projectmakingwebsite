@@ -127,6 +127,23 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS areas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS institutions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('school', 'college')),
+    name TEXT NOT NULL,
+    area_id INTEGER,
+    area_name TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(kind, name),
+    FOREIGN KEY (area_id) REFERENCES areas(id) ON DELETE SET NULL
+  );
 `);
 
 // Safe forward migrations for existing databases created in earlier commits
@@ -151,6 +168,18 @@ ensureColumn('enquiries', 'transfer_to_admin_id', 'INTEGER');
 ensureColumn('enquiries', 'transfer_to_username', "TEXT DEFAULT ''");
 ensureColumn('enquiries', 'transfer_to_name', "TEXT DEFAULT ''");
 ensureColumn('enquiries', 'transfer_note', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'institution_kind', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'institution_id', 'INTEGER');
+ensureColumn('enquiries', 'area_id', 'INTEGER');
+ensureColumn('enquiries', 'area_name', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'passed_on', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('enquiries', 'passed_on_by', "TEXT DEFAULT ''");
+
+ensureColumn('admins', 'institution_kind', "TEXT DEFAULT ''");
+ensureColumn('admins', 'institution_id', 'INTEGER');
+ensureColumn('admins', 'institution_name', "TEXT DEFAULT ''");
+ensureColumn('admins', 'area_id', 'INTEGER');
+ensureColumn('admins', 'area_name', "TEXT DEFAULT ''");
 
 // Map legacy 'new' status to 'submitted' smoothly for existing rows
 db.prepare(`UPDATE enquiries SET status = 'submitted' WHERE status = 'new'`).run();

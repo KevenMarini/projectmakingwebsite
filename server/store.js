@@ -110,38 +110,32 @@ export async function findAdminByUsername(username) {
   return sqliteDb.prepare(`SELECT * FROM admins WHERE username = ?`).get(username) || null;
 }
 
+const ADMIN_PUBLIC_FIELDS =
+  'id, username, display_name, role, is_active, created_by, created_at, last_login_at, institution_kind, institution_id, institution_name, area_id, area_name';
+
 export async function findAdminById(id) {
   if (useSupabase) {
     const res = await supabase
       .from('admins')
-      .select('id, username, display_name, role, is_active, created_by, created_at, last_login_at')
+      .select(ADMIN_PUBLIC_FIELDS)
       .eq('id', id)
       .maybeSingle();
     return must(res, 'findAdminById');
   }
-  return (
-    sqliteDb
-      .prepare(
-        `SELECT id, username, display_name, role, is_active, created_by, created_at, last_login_at FROM admins WHERE id = ?`
-      )
-      .get(id) || null
-  );
+  return sqliteDb.prepare(`SELECT ${ADMIN_PUBLIC_FIELDS} FROM admins WHERE id = ?`).get(id) || null;
 }
 
 export async function listAdmins() {
   if (useSupabase) {
     const res = await supabase
       .from('admins')
-      .select('id, username, display_name, role, is_active, created_by, created_at, last_login_at')
+      .select(ADMIN_PUBLIC_FIELDS)
       .order('role', { ascending: false })
       .order('created_at', { ascending: true });
     return must(res, 'listAdmins') || [];
   }
   return sqliteDb
-    .prepare(
-      `SELECT id, username, display_name, role, is_active, created_by, created_at, last_login_at
-       FROM admins ORDER BY role DESC, created_at ASC`
-    )
+    .prepare(`SELECT ${ADMIN_PUBLIC_FIELDS} FROM admins ORDER BY role DESC, created_at ASC`)
     .all();
 }
 
@@ -149,7 +143,7 @@ export async function listActiveAdminDirectory() {
   if (useSupabase) {
     const res = await supabase
       .from('admins')
-      .select('id, username, display_name, role')
+      .select('id, username, display_name, role, institution_kind, institution_id, institution_name, area_id, area_name')
       .eq('is_active', true)
       .order('role', { ascending: false })
       .order('display_name', { ascending: true });
@@ -157,12 +151,24 @@ export async function listActiveAdminDirectory() {
   }
   return sqliteDb
     .prepare(
-      `SELECT id, username, display_name, role FROM admins WHERE is_active = 1 ORDER BY role DESC, display_name ASC`
+      `SELECT id, username, display_name, role, institution_kind, institution_id, institution_name, area_id, area_name
+       FROM admins WHERE is_active = 1 ORDER BY role DESC, display_name ASC`
     )
     .all();
 }
 
-export async function createAdmin({ username, displayName, passwordHash, role = 'admin', createdBy = 'system' }) {
+export async function createAdmin({
+  username,
+  displayName,
+  passwordHash,
+  role = 'admin',
+  createdBy = 'system',
+  institutionKind = '',
+  institutionId = null,
+  institutionName = '',
+  areaId = null,
+  areaName = '',
+}) {
   const now = new Date().toISOString();
   if (useSupabase) {
     const res = await supabase
@@ -174,18 +180,37 @@ export async function createAdmin({ username, displayName, passwordHash, role = 
         role,
         is_active: true,
         created_by: createdBy,
+        institution_kind: institutionKind,
+        institution_id: institutionId,
+        institution_name: institutionName,
+        area_id: areaId,
+        area_name: areaName,
         created_at: now,
       })
-      .select('id, username, display_name, role, is_active, created_by, created_at')
+      .select(ADMIN_PUBLIC_FIELDS)
       .single();
     return must(res, 'createAdmin');
   }
   const result = sqliteDb
     .prepare(
-      `INSERT INTO admins (username, display_name, password_hash, role, is_active, created_by, created_at)
-       VALUES (?, ?, ?, ?, 1, ?, ?)`
+      `INSERT INTO admins (
+        username, display_name, password_hash, role, is_active, created_by,
+        institution_kind, institution_id, institution_name, area_id, area_name, created_at
+      ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(username, displayName, passwordHash, role, createdBy, now);
+    .run(
+      username,
+      displayName,
+      passwordHash,
+      role,
+      createdBy,
+      institutionKind,
+      institutionId,
+      institutionName,
+      areaId,
+      areaName,
+      now
+    );
   return {
     id: Number(result.lastInsertRowid),
     username,
@@ -193,6 +218,11 @@ export async function createAdmin({ username, displayName, passwordHash, role = 
     role,
     is_active: 1,
     created_by: createdBy,
+    institution_kind: institutionKind,
+    institution_id: institutionId,
+    institution_name: institutionName,
+    area_id: areaId,
+    area_name: areaName,
     created_at: now,
   };
 }
@@ -203,19 +233,23 @@ export async function updateAdmin(id, patch) {
     if (patch.isActive !== undefined) update.is_active = Boolean(patch.isActive);
     if (patch.passwordHash !== undefined) update.password_hash = patch.passwordHash;
     if (patch.lastLoginAt !== undefined) update.last_login_at = patch.lastLoginAt;
+    if (patch.institutionKind !== undefined) update.institution_kind = patch.institutionKind;
+    if (patch.institutionId !== undefined) update.institution_id = patch.institutionId;
+    if (patch.institutionName !== undefined) update.institution_name = patch.institutionName;
+    if (patch.areaId !== undefined) update.area_id = patch.areaId;
+    if (patch.areaName !== undefined) update.area_name = patch.areaName;
     const res = await supabase.from('admins').update(update).eq('id', id);
     if (res.error) throw new Error(res.error.message);
     return;
   }
-  if (patch.isActive !== undefined) {
-    sqliteDb.prepare(`UPDATE admins SET is_active = ? WHERE id = ?`).run(patch.isActive ? 1 : 0, id);
-  }
-  if (patch.passwordHash !== undefined) {
-    sqliteDb.prepare(`UPDATE admins SET password_hash = ? WHERE id = ?`).run(patch.passwordHash, id);
-  }
-  if (patch.lastLoginAt !== undefined) {
-    sqliteDb.prepare(`UPDATE admins SET last_login_at = ? WHERE id = ?`).run(patch.lastLoginAt, id);
-  }
+  if (patch.isActive !== undefined) sqliteDb.prepare(`UPDATE admins SET is_active = ? WHERE id = ?`).run(patch.isActive ? 1 : 0, id);
+  if (patch.passwordHash !== undefined) sqliteDb.prepare(`UPDATE admins SET password_hash = ? WHERE id = ?`).run(patch.passwordHash, id);
+  if (patch.lastLoginAt !== undefined) sqliteDb.prepare(`UPDATE admins SET last_login_at = ? WHERE id = ?`).run(patch.lastLoginAt, id);
+  if (patch.institutionKind !== undefined) sqliteDb.prepare(`UPDATE admins SET institution_kind = ? WHERE id = ?`).run(patch.institutionKind, id);
+  if (patch.institutionId !== undefined) sqliteDb.prepare(`UPDATE admins SET institution_id = ? WHERE id = ?`).run(patch.institutionId, id);
+  if (patch.institutionName !== undefined) sqliteDb.prepare(`UPDATE admins SET institution_name = ? WHERE id = ?`).run(patch.institutionName, id);
+  if (patch.areaId !== undefined) sqliteDb.prepare(`UPDATE admins SET area_id = ? WHERE id = ?`).run(patch.areaId, id);
+  if (patch.areaName !== undefined) sqliteDb.prepare(`UPDATE admins SET area_name = ? WHERE id = ?`).run(patch.areaName, id);
 }
 
 export async function deleteAdmin(id) {
@@ -321,7 +355,7 @@ export async function updateEnquiry(id, patch) {
   }
   const cols = Object.keys(patch);
   const assignments = cols.map((c) => `${c} = ?`).join(', ');
-  const values = cols.map((c) => patch[c]);
+  const values = cols.map((c) => (typeof patch[c] === 'boolean' ? (patch[c] ? 1 : 0) : patch[c]));
   sqliteDb.prepare(`UPDATE enquiries SET ${assignments} WHERE id = ?`).run(...values, id);
 }
 
@@ -707,4 +741,72 @@ export async function listActivityLogs(limit = 100) {
   return sqliteDb
     .prepare(`SELECT * FROM activity_logs ORDER BY created_at DESC LIMIT ?`)
     .all(limit);
+}
+
+// ============================================================================
+// AREAS & INSTITUTIONS (SCHOOLS / COLLEGES)
+// ============================================================================
+
+export async function listAreas() {
+  if (useSupabase) {
+    const res = await supabase.from('areas').select('*').order('name', { ascending: true });
+    return must(res, 'listAreas') || [];
+  }
+  return sqliteDb.prepare(`SELECT * FROM areas ORDER BY name ASC`).all();
+}
+
+export async function createArea(name) {
+  const now = new Date().toISOString();
+  if (useSupabase) {
+    const res = await supabase.from('areas').insert({ name, created_at: now }).select('*').single();
+    return must(res, 'createArea');
+  }
+  const result = sqliteDb.prepare(`INSERT INTO areas (name, created_at) VALUES (?, ?)`).run(name, now);
+  return { id: Number(result.lastInsertRowid), name, created_at: now };
+}
+
+export async function deleteArea(id) {
+  if (useSupabase) {
+    const res = await supabase.from('areas').delete().eq('id', id);
+    if (res.error) throw new Error(res.error.message);
+    return;
+  }
+  sqliteDb.prepare(`DELETE FROM areas WHERE id = ?`).run(id);
+}
+
+export async function listInstitutions() {
+  if (useSupabase) {
+    const res = await supabase
+      .from('institutions')
+      .select('*')
+      .order('kind', { ascending: true })
+      .order('name', { ascending: true });
+    return must(res, 'listInstitutions') || [];
+  }
+  return sqliteDb.prepare(`SELECT * FROM institutions ORDER BY kind ASC, name ASC`).all();
+}
+
+export async function createInstitution({ kind, name, areaId = null, areaName = '' }) {
+  const now = new Date().toISOString();
+  if (useSupabase) {
+    const res = await supabase
+      .from('institutions')
+      .insert({ kind, name, area_id: areaId, area_name: areaName, created_at: now })
+      .select('*')
+      .single();
+    return must(res, 'createInstitution');
+  }
+  const result = sqliteDb
+    .prepare(`INSERT INTO institutions (kind, name, area_id, area_name, created_at) VALUES (?, ?, ?, ?, ?)`)
+    .run(kind, name, areaId, areaName, now);
+  return { id: Number(result.lastInsertRowid), kind, name, area_id: areaId, area_name: areaName, created_at: now };
+}
+
+export async function deleteInstitution(id) {
+  if (useSupabase) {
+    const res = await supabase.from('institutions').delete().eq('id', id);
+    if (res.error) throw new Error(res.error.message);
+    return;
+  }
+  sqliteDb.prepare(`DELETE FROM institutions WHERE id = ?`).run(id);
 }

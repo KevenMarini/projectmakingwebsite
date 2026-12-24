@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -16,6 +16,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiUrl } from '../config/api';
+import { SearchableSelect } from '../components/SearchableSelect';
 import { SectionHeading } from '../components/SectionHeading';
 import { SeoHead } from '../components/SeoHead';
 
@@ -75,6 +76,10 @@ interface FormState {
   email: string;
   phone: string;
   organization: string;
+  institutionKind: '' | 'school' | 'college' | 'other';
+  institutionId: string;
+  areaId: string;
+  areaName: string;
 }
 
 interface SubmissionReceipt {
@@ -123,6 +128,26 @@ export const StartProjectPage: React.FC = () => {
   const [trackError, setTrackError] = useState('');
   const [tracked, setTracked] = useState<TrackedEnquiry | null>(null);
 
+  // Live catalog of Schools, Colleges & Areas managed by Main Admin
+  const [catalogAreas, setCatalogAreas] = useState<{ id: number; name: string }[]>([]);
+  const [catalogInstitutions, setCatalogInstitutions] = useState<
+    { id: number; kind: 'school' | 'college'; name: string; area_id: number | null; area_name: string }[]
+  >([]);
+  const [customInstitution, setCustomInstitution] = useState('');
+  const [customArea, setCustomArea] = useState('');
+
+  useEffect(() => {
+    fetch(apiUrl('/api/public/catalog'))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) {
+          setCatalogAreas(d.areas || []);
+          setCatalogInstitutions(d.institutions || []);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const [form, setForm] = useState<FormState>({
     category: initialCategory,
     projectTitle: '',
@@ -140,6 +165,10 @@ export const StartProjectPage: React.FC = () => {
     email: '',
     phone: '',
     organization: '',
+    institutionKind: '',
+    institutionId: '',
+    areaId: '',
+    areaName: '',
   });
 
   const updateField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
@@ -223,8 +252,22 @@ export const StartProjectPage: React.FC = () => {
     }
     setSubmitting(true);
     try {
+      const finalOrg =
+        form.institutionKind === 'other'
+          ? form.organization
+          : form.institutionId === 'other'
+            ? customInstitution
+            : form.organization;
+      const finalAreaName = form.areaId === 'other' ? customArea : form.areaName;
+
       const data = new FormData();
-      Object.entries(form).forEach(([k, v]) => data.append(k, v));
+      Object.entries(form).forEach(([k, v]) => {
+        if (k === 'organization') data.append('organization', finalOrg);
+        else if (k === 'areaName') data.append('areaName', finalAreaName);
+        else if (k === 'institutionId' && v === 'other') data.append('institutionId', '');
+        else if (k === 'areaId' && v === 'other') data.append('areaId', '');
+        else data.append(k, v);
+      });
       files.forEach((file) => data.append('attachments', file));
 
       const res = await fetch(apiUrl('/api/enquiries'), { method: 'POST', body: data });
@@ -820,18 +863,132 @@ export const StartProjectPage: React.FC = () => {
                         />
                         {errors.phone && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.phone}</p>}
                       </div>
+
                       <div>
                         <label className="block text-sm font-semibold text-navy-900 mb-1.5">
-                          Organisation or institution (optional)
+                          Are you from a School or College?
+                        </label>
+                        <div className="grid grid-cols-3 gap-2">
+                          {[
+                            { val: 'school', label: 'School' },
+                            { val: 'college', label: 'College' },
+                            { val: 'other', label: 'Other' },
+                          ].map((k) => (
+                            <button
+                              key={k.val}
+                              type="button"
+                              onClick={() => {
+                                setForm((prev) => ({
+                                  ...prev,
+                                  institutionKind: k.val as 'school' | 'college' | 'other',
+                                  institutionId: '',
+                                  organization: '',
+                                }));
+                                setCustomInstitution('');
+                              }}
+                              className={`rounded-xl border-2 px-3 py-2.5 text-xs font-bold transition-colors ${
+                                form.institutionKind === k.val
+                                  ? 'border-brand-600 bg-brand-50 text-brand-700'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300'
+                              }`}
+                            >
+                              {k.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Smart Fuzzy Searchable School / College Dropdown */}
+                    {(form.institutionKind === 'school' || form.institutionKind === 'college') && (
+                      <div>
+                        <label className="block text-sm font-semibold text-navy-900 mb-1.5">
+                          Select your {form.institutionKind === 'school' ? 'School' : 'College'} (type to search)
+                        </label>
+                        <SearchableSelect
+                          options={catalogInstitutions
+                            .filter((inst) => inst.kind === form.institutionKind)
+                            .map((inst) => ({
+                              id: inst.id,
+                              label: inst.name,
+                              sublabel: inst.area_name || undefined,
+                            }))}
+                          value={form.institutionId}
+                          onChange={(id, label) => {
+                            if (id === 'other') {
+                              setForm((prev) => ({ ...prev, institutionId: 'other', organization: '' }));
+                            } else {
+                              const found = catalogInstitutions.find((i) => String(i.id) === String(id));
+                              setForm((prev) => ({
+                                ...prev,
+                                institutionId: id,
+                                organization: label,
+                                ...(found?.area_id && !prev.areaId
+                                  ? { areaId: String(found.area_id), areaName: found.area_name || '' }
+                                  : {}),
+                              }));
+                            }
+                          }}
+                          placeholder={`Search ${form.institutionKind === 'school' ? 'school' : 'college'} name...`}
+                          searchPlaceholder="Type full name, short form, or area..."
+                          otherLabel={`Other ${form.institutionKind === 'school' ? 'school' : 'college'} (Enter manually)`}
+                        />
+
+                        {form.institutionId === 'other' && (
+                          <input
+                            type="text"
+                            value={customInstitution}
+                            onChange={(e) => setCustomInstitution(e.target.value)}
+                            placeholder={`Enter your ${form.institutionKind} name`}
+                            className={`${inputClass} mt-2.5`}
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {form.institutionKind === 'other' && (
+                      <div>
+                        <label className="block text-sm font-semibold text-navy-900 mb-1.5">
+                          Organisation / Group (optional)
                         </label>
                         <input
                           type="text"
                           value={form.organization}
                           onChange={(e) => updateField('organization', e.target.value)}
-                          placeholder="College, startup, or company"
+                          placeholder="Company, club, or personal"
                           className={inputClass}
                         />
                       </div>
+                    )}
+
+                    {/* Smart Fuzzy Searchable Area Dropdown */}
+                    <div>
+                      <label className="block text-sm font-semibold text-navy-900 mb-1.5">
+                        Your Area / Locality
+                      </label>
+                      <SearchableSelect
+                        options={catalogAreas.map((a) => ({ id: a.id, label: a.name }))}
+                        value={form.areaId}
+                        onChange={(id, label) => {
+                          if (id === 'other') {
+                            setForm((prev) => ({ ...prev, areaId: 'other', areaName: '' }));
+                          } else {
+                            setForm((prev) => ({ ...prev, areaId: id, areaName: label }));
+                          }
+                        }}
+                        placeholder="Select or search your area..."
+                        searchPlaceholder="Type area name..."
+                        otherLabel="Other area (Enter manually)"
+                      />
+                      {form.areaId === 'other' && (
+                        <input
+                          type="text"
+                          value={customArea}
+                          onChange={(e) => setCustomArea(e.target.value)}
+                          placeholder="Enter your area / city"
+                          className={`${inputClass} mt-2.5`}
+                        />
+                      )}
                     </div>
                   </div>
                 )}

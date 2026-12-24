@@ -26,6 +26,7 @@ interface PublicEnquiry {
   progress_percent: number;
   estimated_delivery: string;
   public_summary: string;
+  assigned_admin_name?: string;
   budget_range: string;
   timeline: string;
   created_at: string;
@@ -119,6 +120,10 @@ export const ProjectStatusPage: React.FC = () => {
     return 'bg-rose-50 text-rose-700 border-rose-200';
   };
 
+  const latestAlert = updates.find(
+    (u) => u.title === 'Project Accepted' || u.title === 'Project Transferred'
+  );
+
   return (
     <>
       <SeoHead
@@ -178,6 +183,35 @@ export const ProjectStatusPage: React.FC = () => {
               transition={{ duration: 0.35 }}
               className="mt-10 space-y-6"
             >
+              {/* Live Acceptance / Transfer Notification Pop-up Banner */}
+              {latestAlert && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96, y: -8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  transition={{ type: 'spring', stiffness: 260, damping: 20 }}
+                  className={`rounded-2xl border-2 px-5 py-4 flex flex-wrap items-center justify-between gap-3 shadow-soft ${
+                    latestAlert.title === 'Project Transferred'
+                      ? 'bg-sky-50 border-sky-300 text-sky-950'
+                      : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
+                      <Check className="h-5 w-5 text-emerald-600" />
+                    </span>
+                    <div>
+                      <p className="text-xs font-mono font-bold uppercase tracking-wider opacity-80">
+                        {latestAlert.title}
+                      </p>
+                      <p className="text-sm font-bold">{latestAlert.message}</p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono opacity-70">
+                    {new Date(latestAlert.created_at).toLocaleString()}
+                  </span>
+                </motion.div>
+              )}
+
               {/* Main Status Summary Card */}
               <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-soft-lg">
                 <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-6">
@@ -189,6 +223,11 @@ export const ProjectStatusPage: React.FC = () => {
                       <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
                         {enquiry.category}
                       </span>
+                      {enquiry.assigned_admin_name && (
+                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-700">
+                          Builder: {enquiry.assigned_admin_name}
+                        </span>
+                      )}
                     </div>
                     <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-navy-900">
                       {enquiry.project_title}

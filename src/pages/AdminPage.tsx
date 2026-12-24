@@ -13,10 +13,12 @@ import {
   Lock,
   LogOut,
   Mail,
+  MapPin,
   Plus,
   Receipt,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
@@ -66,6 +68,24 @@ interface AdminUser {
   created_by?: string;
   created_at?: string;
   last_login_at?: string;
+  institution_kind?: string;
+  institution_id?: number | null;
+  institution_name?: string;
+  area_id?: number | null;
+  area_name?: string;
+}
+
+interface CatalogArea {
+  id: number;
+  name: string;
+}
+
+interface CatalogInstitution {
+  id: number;
+  kind: 'school' | 'college';
+  name: string;
+  area_id: number | null;
+  area_name: string;
 }
 
 interface AttachmentRecord {
@@ -148,6 +168,13 @@ interface EnquiryRecord {
   transfer_to_username: string;
   transfer_to_name: string;
   transfer_note: string;
+  institution_kind?: string;
+  institution_id?: number | null;
+  area_id?: number | null;
+  area_name?: string;
+  passed_on?: boolean | number;
+  matched_admin_names?: string[];
+  is_matched_queue?: boolean;
   created_at: string;
   updated_at: string;
   attachments: AttachmentRecord[];
@@ -166,8 +193,8 @@ interface ActivityLog {
   created_at: string;
 }
 
-type AdminTab = 'projects' | 'billing' | 'admins' | 'activity';
-type PoolView = 'available' | 'dropped' | 'mine' | 'transfers' | 'all_master';
+type AdminTab = 'projects' | 'billing' | 'locations' | 'admins' | 'activity';
+type PoolView = 'matched' | 'available' | 'dropped' | 'mine' | 'transfers' | 'all_master';
 
 export const AdminPage: React.FC = () => {
   const [checking, setChecking] = useState(true);
@@ -184,6 +211,7 @@ export const AdminPage: React.FC = () => {
   const [poolView, setPoolView] = useState<PoolView>('available');
   const [enquiries, setEnquiries] = useState<EnquiryRecord[]>([]);
   const [poolCounts, setPoolCounts] = useState({
+    matched: 0,
     available: 0,
     dropped: 0,
     mine: 0,
@@ -236,8 +264,18 @@ export const AdminPage: React.FC = () => {
   const [newUsername, setNewUsername] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [newAdminInstId, setNewAdminInstId] = useState('');
+  const [newAdminAreaId, setNewAdminAreaId] = useState('');
   const [adminFormError, setAdminFormError] = useState('');
   const [creatingAdmin, setCreatingAdmin] = useState(false);
+
+  // Main admin: Schools, Colleges & Areas tab
+  const [areas, setAreas] = useState<CatalogArea[]>([]);
+  const [institutions, setInstitutions] = useState<CatalogInstitution[]>([]);
+  const [areaInput, setAreaInput] = useState('');
+  const [instKindInput, setInstKindInput] = useState<'school' | 'college'>('school');
+  const [instNameInput, setInstNameInput] = useState('');
+  const [instAreaIdInput, setInstAreaIdInput] = useState('');
 
   // Activity log tab
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
@@ -258,7 +296,7 @@ export const AdminPage: React.FC = () => {
       setCurrentUser(data.user || null);
       setMailerConfigured(Boolean(data.mailerConfigured));
       if (data.user?.role === 'main') setPoolView('all_master');
-      else if (data.user) setPoolView('available');
+      else if (data.user) setPoolView('matched');
     } catch {
       setAuthenticated(false);
     } finally {
@@ -322,6 +360,15 @@ export const AdminPage: React.FC = () => {
     }
   }, []);
 
+  const fetchCatalog = useCallback(async () => {
+    const res = await fetch(apiUrl('/api/public/catalog'));
+    if (res.ok) {
+      const data = await res.json();
+      setAreas(data.areas || []);
+      setInstitutions(data.institutions || []);
+    }
+  }, []);
+
   useEffect(() => {
     checkSession();
   }, [checkSession]);
@@ -330,7 +377,8 @@ export const AdminPage: React.FC = () => {
     if (!authenticated) return;
     fetchEnquiries(poolView, filterStatus);
     fetchDirectory();
-  }, [authenticated, poolView, filterStatus, fetchEnquiries, fetchDirectory]);
+    fetchCatalog();
+  }, [authenticated, poolView, filterStatus, fetchEnquiries, fetchDirectory, fetchCatalog]);
 
   useEffect(() => {
     if (!authenticated) return;
@@ -402,7 +450,7 @@ export const AdminPage: React.FC = () => {
       if (data.token) setStoredToken(data.token);
       setCurrentUser(data.user);
       setAuthenticated(true);
-      setPoolView(data.user?.role === 'main' ? 'all_master' : 'available');
+      setPoolView(data.user?.role === 'main' ? 'all_master' : 'matched');
       setPassword('');
     } catch {
       setLoginError('Unable to reach backend API server. Wait ~30s if Render is waking up and retry.');
@@ -636,15 +684,98 @@ export const AdminPage: React.FC = () => {
     }
   };
 
+  const handlePassOnProject = async (proj: EnquiryRecord) => {
+    setActionBusy(true);
+    try {
+      const res = await authFetch(`/api/admin/enquiries/${proj.id}/pass-on`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data?.error || 'Could not pass on project.', 'err');
+        return;
+      }
+      notify(`Passed ${proj.reference_id} on to All Available for every sub-admin!`);
+      setSelectedId(null);
+      await fetchEnquiries(poolView, filterStatus);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleAddArea = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!areaInput.trim()) return;
+    const res = await authFetch('/api/admin/areas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: areaInput.trim() }),
+    });
+    if (res.ok) {
+      setAreaInput('');
+      await fetchCatalog();
+      notify('Area added.');
+    } else {
+      const d = await res.json();
+      notify(d?.error || 'Could not add area.', 'err');
+    }
+  };
+
+  const handleDeleteArea = async (id: number) => {
+    await authFetch(`/api/admin/areas/${id}`, { method: 'DELETE' });
+    await fetchCatalog();
+    notify('Area removed.');
+  };
+
+  const handleAddInstitution = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!instNameInput.trim()) return;
+    const linkedArea = areas.find((a) => String(a.id) === instAreaIdInput);
+    const res = await authFetch('/api/admin/institutions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: instKindInput,
+        name: instNameInput.trim(),
+        areaId: linkedArea?.id || null,
+        areaName: linkedArea?.name || '',
+      }),
+    });
+    if (res.ok) {
+      setInstNameInput('');
+      setInstAreaIdInput('');
+      await fetchCatalog();
+      notify(`Added ${instKindInput}.`);
+    } else {
+      const d = await res.json();
+      notify(d?.error || 'Could not add school/college.', 'err');
+    }
+  };
+
+  const handleDeleteInstitution = async (id: number) => {
+    await authFetch(`/api/admin/institutions/${id}`, { method: 'DELETE' });
+    await fetchCatalog();
+    notify('Removed entry.');
+  };
+
   const handleCreateAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminFormError('');
     setCreatingAdmin(true);
     try {
+      const chosenInst = institutions.find((i) => String(i.id) === newAdminInstId);
+      const chosenArea = areas.find((a) => String(a.id) === newAdminAreaId);
       const res = await authFetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: newUsername, displayName: newDisplayName, password: newPassword }),
+        body: JSON.stringify({
+          username: newUsername,
+          displayName: newDisplayName,
+          password: newPassword,
+          institutionKind: chosenInst?.kind || '',
+          institutionId: chosenInst?.id || null,
+          institutionName: chosenInst?.name || '',
+          areaId: chosenArea?.id || chosenInst?.area_id || null,
+          areaName: chosenArea?.name || chosenInst?.area_name || '',
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -654,6 +785,8 @@ export const AdminPage: React.FC = () => {
       setNewUsername('');
       setNewDisplayName('');
       setNewPassword('');
+      setNewAdminInstId('');
+      setNewAdminAreaId('');
       await fetchAdmins();
       await fetchDirectory();
       notify('New admin account created.');
@@ -706,6 +839,7 @@ export const AdminPage: React.FC = () => {
     'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-navy-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100';
 
   const poolTabs: { id: PoolView; label: string; count: number; show: boolean }[] = [
+    { id: 'matched', label: isMainAdmin ? 'Matched Queue' : 'For You (Matched)', count: poolCounts.matched, show: true },
     { id: 'available', label: 'All Available', count: poolCounts.available, show: true },
     { id: 'dropped', label: 'Dropped Down', count: poolCounts.dropped, show: true },
     { id: 'mine', label: 'My Projects', count: poolCounts.mine, show: true },
@@ -842,6 +976,7 @@ export const AdminPage: React.FC = () => {
             {[
               { id: 'projects', label: 'Projects & Pool', icon: FolderKanban, show: true },
               { id: 'billing', label: 'Bills & Payments', icon: Receipt, show: true },
+              { id: 'locations', label: 'Schools & Areas', icon: MapPin, show: isMainAdmin },
               { id: 'admins', label: 'Manage Admins', icon: Users, show: isMainAdmin },
               { id: 'activity', label: 'Activity Log', icon: Activity, show: true },
             ]
@@ -899,30 +1034,32 @@ export const AdminPage: React.FC = () => {
                 </span>
               </div>
 
-              {/* Stage Chips */}
-              <div className="flex flex-wrap gap-1.5 mb-5">
-                <button
-                  type="button"
-                  onClick={() => setFilterStatus('')}
-                  className={`rounded-full px-3 py-1 text-[11px] font-mono font-semibold border ${
-                    filterStatus === '' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-600 border-slate-200'
-                  }`}
-                >
-                  all stages
-                </button>
-                {ALL_STAGES.map((st) => (
+              {/* Stage Chips — shown ONLY under My Projects and Main Overview */}
+              {(poolView === 'mine' || poolView === 'all_master') && (
+                <div className="flex flex-wrap gap-1.5 mb-5">
                   <button
-                    key={st.key}
                     type="button"
-                    onClick={() => setFilterStatus(st.key)}
+                    onClick={() => setFilterStatus('')}
                     className={`rounded-full px-3 py-1 text-[11px] font-mono font-semibold border ${
-                      filterStatus === st.key ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-600 border-slate-200'
+                      filterStatus === '' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-600 border-slate-200'
                     }`}
                   >
-                    {st.shortLabel}
+                    all stages
                   </button>
-                ))}
-              </div>
+                  {ALL_STAGES.map((st) => (
+                    <button
+                      key={st.key}
+                      type="button"
+                      onClick={() => setFilterStatus(st.key)}
+                      className={`rounded-full px-3 py-1 text-[11px] font-mono font-semibold border ${
+                        filterStatus === st.key ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {st.shortLabel}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {enquiries.length === 0 ? (
                 <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center">
@@ -984,6 +1121,16 @@ export const AdminPage: React.FC = () => {
                                 Transfer → @{item.transfer_to_username}
                               </span>
                             )}
+                            {item.is_matched_queue && (
+                              <span className="rounded-full bg-brand-50 border border-brand-200 px-2 py-0.5 text-[10px] font-semibold text-brand-700 inline-flex items-center gap-1">
+                                <Sparkles className="h-2.5 w-2.5" /> Matched
+                              </span>
+                            )}
+                            {item.area_name && (
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                                {item.area_name}
+                              </span>
+                            )}
                           </div>
                         </button>
                       );
@@ -993,28 +1140,46 @@ export const AdminPage: React.FC = () => {
                   {/* Right Detail Panel */}
                   {selected && (
                     <div className="lg:col-span-8 space-y-6">
-                      {/* Action Banner for Unclaimed / Dropped / Incoming Transfer */}
+                      {/* Action Banner for Unclaimed / Matched / Dropped */}
                       {(selected.pool_status === 'available' || selected.pool_status === 'dropped') && (
                         <div className="rounded-3xl border-2 border-brand-200 bg-brand-50 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                           <div>
                             <p className="tech-label text-[10px] font-bold text-brand-700 mb-1">
-                              {selected.pool_status === 'dropped' ? 'Dropped Project Available' : 'New Project Available'}
+                              {selected.pool_status === 'dropped'
+                                ? 'Dropped Project Available'
+                                : selected.is_matched_queue
+                                  ? 'Matched to Your School / College or Area'
+                                  : 'New Project Available'}
                             </p>
                             <p className="text-sm font-bold text-navy-900">
                               {selected.pool_status === 'dropped'
                                 ? `Dropped by @${selected.dropped_by_username}${selected.dropped_reason ? ` — "${selected.dropped_reason}"` : ''}`
-                                : 'Review the brief below and accept it to move it into your private My Projects list.'}
+                                : selected.is_matched_queue
+                                  ? 'Accept to move into My Projects, or Pass On so every sub-admin can pick it up.'
+                                  : 'Review the brief below and accept it to move it into your private My Projects list.'}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            disabled={actionBusy}
-                            onClick={() => handleAcceptProject(selected)}
-                            className="shrink-0 inline-flex items-center justify-center gap-2 rounded-full bg-brand-600 px-6 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 disabled:opacity-60"
-                          >
-                            <CheckCircle2 className="h-4 w-4" />
-                            Accept Project
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {selected.is_matched_queue && (
+                              <button
+                                type="button"
+                                disabled={actionBusy}
+                                onClick={() => handlePassOnProject(selected)}
+                                className="inline-flex items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-5 py-3 text-xs font-bold text-slate-700 hover:border-brand-400 hover:text-brand-700 disabled:opacity-60"
+                              >
+                                Pass On to All
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={() => handleAcceptProject(selected)}
+                              className="inline-flex items-center justify-center gap-2 rounded-full bg-brand-600 px-6 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                              Accept Project
+                            </button>
+                          </div>
                         </div>
                       )}
 
@@ -1074,12 +1239,12 @@ export const AdminPage: React.FC = () => {
                               {selected.project_title}
                             </h2>
                           </div>
-                          {canModifySelected && (
+                          {isMainAdmin && (
                             <button
                               type="button"
                               onClick={() => handleDeleteEnquiry(selected.id)}
                               className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:border-rose-300 hover:text-rose-600"
-                              title="Delete project"
+                              title="Delete project (Main Admin only)"
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1092,6 +1257,7 @@ export const AdminPage: React.FC = () => {
                             ['Email', selected.email],
                             ['Phone / WhatsApp', selected.phone],
                             ['Organization', selected.organization || '—'],
+                            ['Area / Locality', selected.area_name || '—'],
                             ['Category', selected.category],
                             ['Budget / Timeline', `${selected.budget_range} · ${selected.timeline}`],
                           ].map(([k, v]) => (
@@ -1535,6 +1701,128 @@ export const AdminPage: React.FC = () => {
             </div>
           )}
 
+          {/* ================= TAB: SCHOOLS, COLLEGES & AREAS (MAIN ONLY) ================= */}
+          {tab === 'locations' && isMainAdmin && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Areas Panel */}
+              <div className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft space-y-5">
+                <div>
+                  <h2 className="font-display text-xl font-bold text-navy-900 flex items-center gap-2">
+                    <MapPin className="h-5 w-5 text-brand-600" /> Areas / Localities
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Only Main Admin can add or delete areas. Customers and sub-admins are matched automatically.
+                  </p>
+                </div>
+                <form onSubmit={handleAddArea} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={areaInput}
+                    onChange={(e) => setAreaInput(e.target.value)}
+                    placeholder="e.g. Anna Nagar / Vellore"
+                    className={fieldCls}
+                    required
+                  />
+                  <button
+                    type="submit"
+                    className="shrink-0 rounded-full bg-brand-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-brand-700"
+                  >
+                    Add
+                  </button>
+                </form>
+                <div className="space-y-2 max-h-96 overflow-y-auto">
+                  {areas.map((a) => (
+                    <div key={a.id} className="flex items-center justify-between gap-2 rounded-xl bg-skywash-50 border border-slate-100 px-4 py-2.5 text-sm">
+                      <span className="font-medium text-navy-900">{a.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteArea(a.id)}
+                        className="text-slate-400 hover:text-rose-600"
+                        title="Delete area"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                  {areas.length === 0 && <p className="text-xs text-slate-500">No areas added yet.</p>}
+                </div>
+              </div>
+
+              {/* Schools & Colleges Panel */}
+              <div className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft space-y-5">
+                <div>
+                  <h2 className="font-display text-xl font-bold text-navy-900">
+                    Schools &amp; Colleges ({institutions.length})
+                  </h2>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Entries saved here appear in the smart searchable dropdown on the enquiry form and when creating sub-admins.
+                  </p>
+                </div>
+                <form onSubmit={handleAddInstitution} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <select
+                    value={instKindInput}
+                    onChange={(e) => setInstKindInput(e.target.value as 'school' | 'college')}
+                    className={`${fieldCls} sm:col-span-3`}
+                  >
+                    <option value="school">School</option>
+                    <option value="college">College</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={instNameInput}
+                    onChange={(e) => setInstNameInput(e.target.value)}
+                    placeholder="Full school or college name"
+                    className={`${fieldCls} sm:col-span-5`}
+                    required
+                  />
+                  <select
+                    value={instAreaIdInput}
+                    onChange={(e) => setInstAreaIdInput(e.target.value)}
+                    className={`${fieldCls} sm:col-span-2`}
+                  >
+                    <option value="">Area...</option>
+                    {areas.map((a) => (
+                      <option key={a.id} value={a.id}>{a.name}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    className="sm:col-span-2 rounded-full bg-brand-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-brand-700"
+                  >
+                    Add
+                  </button>
+                </form>
+
+                <div className="space-y-2 max-h-96 overflow-y-auto">
+                  {institutions.map((inst) => (
+                    <div key={inst.id} className="flex items-center justify-between gap-3 rounded-xl bg-skywash-50 border border-slate-100 px-4 py-3 text-sm">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${inst.kind === 'college' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                            {inst.kind}
+                          </span>
+                          <span className="font-semibold text-navy-900 truncate">{inst.name}</span>
+                        </div>
+                        {inst.area_name && (
+                          <span className="text-[11px] text-slate-500">{inst.area_name}</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteInstitution(inst.id)}
+                        className="text-slate-400 hover:text-rose-600 shrink-0"
+                        title="Delete entry"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                  {institutions.length === 0 && <p className="text-xs text-slate-500">No schools or colleges added yet.</p>}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* ================= TAB 3: MANAGE ADMINS (MAIN ONLY) ================= */}
           {tab === 'admins' && isMainAdmin && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1557,6 +1845,26 @@ export const AdminPage: React.FC = () => {
                   <div>
                     <label className="block text-xs font-semibold text-navy-900 mb-1">Password (min 8 chars)</label>
                     <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className={fieldCls} minLength={8} required />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-navy-900 mb-1">Assigned School / College (optional)</label>
+                    <select value={newAdminInstId} onChange={(e) => setNewAdminInstId(e.target.value)} className={fieldCls}>
+                      <option value="">None / General</option>
+                      {institutions.map((i) => (
+                        <option key={i.id} value={i.id}>
+                          [{i.kind.toUpperCase()}] {i.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-navy-900 mb-1">Assigned Area (optional)</label>
+                    <select value={newAdminAreaId} onChange={(e) => setNewAdminAreaId(e.target.value)} className={fieldCls}>
+                      <option value="">None / General</option>
+                      {areas.map((a) => (
+                        <option key={a.id} value={a.id}>{a.name}</option>
+                      ))}
+                    </select>
                   </div>
                   {adminFormError && <p className="text-xs font-medium text-rose-600">{adminFormError}</p>}
                   <button type="submit" disabled={creatingAdmin} className="w-full rounded-full bg-brand-600 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700">
@@ -1581,6 +1889,11 @@ export const AdminPage: React.FC = () => {
                         <p className="text-[11px] text-slate-500 mt-1">
                           Last login: {adm.last_login_at ? new Date(adm.last_login_at).toLocaleString() : 'Never'}
                         </p>
+                        {(adm.institution_name || adm.area_name) && (
+                          <p className="text-[11px] font-semibold text-brand-700 mt-0.5">
+                            {[adm.institution_name, adm.area_name].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
                       </div>
                       {adm.role !== 'main' && (
                         <div className="flex items-center gap-2">
