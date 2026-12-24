@@ -63,7 +63,7 @@ interface AdminUser {
   username: string;
   displayName?: string;
   display_name?: string;
-  role: 'main' | 'admin';
+  role: 'main' | 'manager' | 'admin';
   is_active?: number | boolean;
   created_by?: string;
   created_at?: string;
@@ -73,6 +73,8 @@ interface AdminUser {
   institution_name?: string;
   area_id?: number | null;
   area_name?: string;
+  institutions?: { id: number; kind: string; name: string }[];
+  areas?: { id: number; name: string }[];
 }
 
 interface CatalogArea {
@@ -264,10 +266,31 @@ export const AdminPage: React.FC = () => {
   const [newUsername, setNewUsername] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [newAdminInstId, setNewAdminInstId] = useState('');
-  const [newAdminAreaId, setNewAdminAreaId] = useState('');
+  const [newAdminRole, setNewAdminRole] = useState<'admin' | 'manager'>('admin');
+  const [newAdminInstIds, setNewAdminInstIds] = useState<number[]>([]);
+  const [newAdminAreaIds, setNewAdminAreaIds] = useState<number[]>([]);
+  const [editingAdminId, setEditingAdminId] = useState<number | null>(null);
+  const [editInstIds, setEditInstIds] = useState<number[]>([]);
+  const [editAreaIds, setEditAreaIds] = useState<number[]>([]);
+  const [editRole, setEditRole] = useState<'admin' | 'manager'>('admin');
   const [adminFormError, setAdminFormError] = useState('');
   const [creatingAdmin, setCreatingAdmin] = useState(false);
+
+  // Main / Manager: edit customer & project details
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [detailDraft, setDetailDraft] = useState({
+    fullName: '',
+    email: '',
+    phone: '',
+    organization: '',
+    areaName: '',
+    projectTitle: '',
+    category: '',
+    description: '',
+    expectedOutcome: '',
+    budgetRange: '',
+    timeline: '',
+  });
 
   // Main admin: Schools, Colleges & Areas tab
   const [areas, setAreas] = useState<CatalogArea[]>([]);
@@ -281,6 +304,8 @@ export const AdminPage: React.FC = () => {
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
 
   const isMainAdmin = currentUser?.role === 'main';
+  const isManagerAdmin = currentUser?.role === 'manager';
+  const isPrivileged = isMainAdmin || isManagerAdmin;
 
   const notify = (msg: string, tone: 'ok' | 'err' = 'ok') => {
     setToastTone(tone);
@@ -295,7 +320,7 @@ export const AdminPage: React.FC = () => {
       setAuthenticated(Boolean(data.authenticated));
       setCurrentUser(data.user || null);
       setMailerConfigured(Boolean(data.mailerConfigured));
-      if (data.user?.role === 'main') setPoolView('all_master');
+      if (data.user?.role === 'main' || data.user?.role === 'manager') setPoolView('all_master');
       else if (data.user) setPoolView('matched');
     } catch {
       setAuthenticated(false);
@@ -384,8 +409,8 @@ export const AdminPage: React.FC = () => {
     if (!authenticated) return;
     if (tab === 'billing') fetchBilling();
     if (tab === 'admins' && isMainAdmin) fetchAdmins();
-    if (tab === 'activity') fetchActivity();
-  }, [authenticated, tab, isMainAdmin, fetchBilling, fetchAdmins, fetchActivity]);
+    if (tab === 'activity' && isPrivileged) fetchActivity();
+  }, [authenticated, tab, isMainAdmin, isPrivileged, fetchBilling, fetchAdmins, fetchActivity]);
 
   const selected = enquiries.find((e) => e.id === selectedId) || enquiries[0] || null;
 
@@ -399,6 +424,20 @@ export const AdminPage: React.FC = () => {
     setDropReason('');
     setTransferTargetId('');
     setTransferNote('');
+    setEditingDetails(false);
+    setDetailDraft({
+      fullName: selected.full_name || '',
+      email: selected.email || '',
+      phone: selected.phone || '',
+      organization: selected.organization || '',
+      areaName: selected.area_name || '',
+      projectTitle: selected.project_title || '',
+      category: selected.category || '',
+      description: selected.description || '',
+      expectedOutcome: selected.expected_outcome || '',
+      budgetRange: selected.budget_range || '',
+      timeline: selected.timeline || '',
+    });
     if (selected.bill) {
       setBillItems(selected.bill.items.length > 0 ? selected.bill.items : [{ label: '', amount: 0 }]);
       setBillDiscount(selected.bill.discount_amount || 0);
@@ -421,7 +460,7 @@ export const AdminPage: React.FC = () => {
 
   const canModifySelected = Boolean(
     selected &&
-      (isMainAdmin ||
+      (isPrivileged ||
         (selected.pool_status === 'claimed' &&
           Number(selected.assigned_admin_id) === Number(currentUser?.id)))
   );
@@ -450,7 +489,7 @@ export const AdminPage: React.FC = () => {
       if (data.token) setStoredToken(data.token);
       setCurrentUser(data.user);
       setAuthenticated(true);
-      setPoolView(data.user?.role === 'main' ? 'all_master' : 'matched');
+      setPoolView(data.user?.role === 'main' || data.user?.role === 'manager' ? 'all_master' : 'matched');
       setPassword('');
     } catch {
       setLoginError('Unable to reach backend API server. Wait ~30s if Render is waking up and retry.');
@@ -756,13 +795,77 @@ export const AdminPage: React.FC = () => {
     notify('Removed entry.');
   };
 
+  const handleSaveDetails = async () => {
+    if (!selected) return;
+    setSavingProject(true);
+    try {
+      const res = await authFetch(`/api/admin/enquiries/${selected.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(detailDraft),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data?.error || 'Could not update details.', 'err');
+        return;
+      }
+      setEditingDetails(false);
+      await fetchEnquiries(poolView, filterStatus);
+      notify('Customer & project details updated.');
+    } finally {
+      setSavingProject(false);
+    }
+  };
+
+  const toggleId = (list: number[], id: number) =>
+    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+
+  const startEditAdmin = (adm: AdminUser) => {
+    setEditingAdminId(adm.id);
+    setEditRole(adm.role === 'manager' ? 'manager' : 'admin');
+    setEditInstIds((adm.institutions || []).map((i) => Number(i.id)));
+    setEditAreaIds((adm.areas || []).map((a) => Number(a.id)));
+  };
+
+  const handleSaveAdminCoverage = async (adm: AdminUser) => {
+    const selectedInsts = institutions
+      .filter((i) => editInstIds.includes(i.id))
+      .map((i) => ({ id: i.id, kind: i.kind, name: i.name }));
+    const selectedAreas = areas
+      .filter((a) => editAreaIds.includes(a.id))
+      .map((a) => ({ id: a.id, name: a.name }));
+
+    const res = await authFetch(`/api/admin/users/${adm.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        role: editRole,
+        institutions: selectedInsts,
+        areas: selectedAreas,
+      }),
+    });
+    if (res.ok) {
+      setEditingAdminId(null);
+      await fetchAdmins();
+      await fetchDirectory();
+      notify(`Updated coverage & role for @${adm.username}.`);
+    } else {
+      const d = await res.json();
+      notify(d?.error || 'Could not update admin.', 'err');
+    }
+  };
+
   const handleCreateAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminFormError('');
     setCreatingAdmin(true);
     try {
-      const chosenInst = institutions.find((i) => String(i.id) === newAdminInstId);
-      const chosenArea = areas.find((a) => String(a.id) === newAdminAreaId);
+      const chosenInsts = institutions
+        .filter((i) => newAdminInstIds.includes(i.id))
+        .map((i) => ({ id: i.id, kind: i.kind, name: i.name }));
+      const chosenAreas = areas
+        .filter((a) => newAdminAreaIds.includes(a.id))
+        .map((a) => ({ id: a.id, name: a.name }));
       const res = await authFetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -770,11 +873,9 @@ export const AdminPage: React.FC = () => {
           username: newUsername,
           displayName: newDisplayName,
           password: newPassword,
-          institutionKind: chosenInst?.kind || '',
-          institutionId: chosenInst?.id || null,
-          institutionName: chosenInst?.name || '',
-          areaId: chosenArea?.id || chosenInst?.area_id || null,
-          areaName: chosenArea?.name || chosenInst?.area_name || '',
+          role: newAdminRole,
+          institutions: chosenInsts,
+          areas: chosenAreas,
         }),
       });
       const data = await res.json();
@@ -785,11 +886,12 @@ export const AdminPage: React.FC = () => {
       setNewUsername('');
       setNewDisplayName('');
       setNewPassword('');
-      setNewAdminInstId('');
-      setNewAdminAreaId('');
+      setNewAdminRole('admin');
+      setNewAdminInstIds([]);
+      setNewAdminAreaIds([]);
       await fetchAdmins();
       await fetchDirectory();
-      notify('New admin account created.');
+      notify(`Created ${newAdminRole} account @${data.admin.username}.`);
     } finally {
       setCreatingAdmin(false);
     }
@@ -839,12 +941,12 @@ export const AdminPage: React.FC = () => {
     'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-navy-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100';
 
   const poolTabs: { id: PoolView; label: string; count: number; show: boolean }[] = [
-    { id: 'matched', label: isMainAdmin ? 'Matched Queue' : 'For You (Matched)', count: poolCounts.matched, show: true },
+    { id: 'matched', label: isPrivileged ? 'Matched Queue' : 'For You (Matched)', count: poolCounts.matched, show: true },
     { id: 'available', label: 'All Available', count: poolCounts.available, show: true },
     { id: 'dropped', label: 'Dropped Down', count: poolCounts.dropped, show: true },
     { id: 'mine', label: 'My Projects', count: poolCounts.mine, show: true },
     { id: 'transfers', label: 'Transfers', count: poolCounts.transfers, show: true },
-    { id: 'all_master', label: 'All Overview (Main)', count: poolCounts.all_master, show: isMainAdmin },
+    { id: 'all_master', label: 'All Overview', count: poolCounts.all_master, show: isPrivileged },
   ];
 
   const otherAdmins = directory.filter((a) => Number(a.id) !== Number(selected?.assigned_admin_id));
@@ -925,10 +1027,14 @@ export const AdminPage: React.FC = () => {
                 </span>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase border ${
-                    isMainAdmin ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-700 border-slate-200'
+                    isMainAdmin
+                      ? 'bg-brand-600 text-white border-brand-600'
+                      : isManagerAdmin
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
-                  {isMainAdmin ? 'Main Admin' : 'Sub Admin'}
+                  {isMainAdmin ? 'Main Admin' : isManagerAdmin ? 'Manager Admin' : 'Sub Admin'}
                 </span>
               </div>
               <h1 className="font-display text-3xl font-extrabold text-navy-900">
@@ -943,7 +1049,7 @@ export const AdminPage: React.FC = () => {
                   fetchDirectory();
                   if (tab === 'billing') fetchBilling();
                   if (tab === 'admins' && isMainAdmin) fetchAdmins();
-                  if (tab === 'activity') fetchActivity();
+                  if (tab === 'activity' && isPrivileged) fetchActivity();
                 }}
                 className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-navy-900 hover:border-brand-300"
               >
@@ -978,7 +1084,7 @@ export const AdminPage: React.FC = () => {
               { id: 'billing', label: 'Bills & Payments', icon: Receipt, show: true },
               { id: 'locations', label: 'Schools & Areas', icon: MapPin, show: isMainAdmin },
               { id: 'admins', label: 'Manage Admins', icon: Users, show: isMainAdmin },
-              { id: 'activity', label: 'Activity Log', icon: Activity, show: true },
+              { id: 'activity', label: 'Activity Log', icon: Activity, show: isPrivileged },
             ]
               .filter((t) => t.show)
               .map((t) => (
@@ -1269,11 +1375,50 @@ export const AdminPage: React.FC = () => {
                         </div>
 
                         <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 text-sm text-slate-700">
-                          <p className="font-semibold text-navy-900 text-xs uppercase tracking-wider mb-1">Brief</p>
-                          <p className="whitespace-pre-wrap leading-relaxed">{selected.description}</p>
-                          <p className="mt-2 text-xs text-slate-600">
-                            <strong className="text-navy-900">Expected Outcome:</strong> {selected.expected_outcome}
-                          </p>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <p className="font-semibold text-navy-900 text-xs uppercase tracking-wider">Brief</p>
+                            {isPrivileged && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingDetails((v) => !v)}
+                                className="text-xs font-bold text-brand-600 hover:underline"
+                              >
+                                {editingDetails ? 'Cancel Edit' : 'Edit Customer & Project Details'}
+                              </button>
+                            )}
+                          </div>
+                          {!editingDetails ? (
+                            <>
+                              <p className="whitespace-pre-wrap leading-relaxed">{selected.description}</p>
+                              <p className="mt-2 text-xs text-slate-600">
+                                <strong className="text-navy-900">Expected Outcome:</strong> {selected.expected_outcome}
+                              </p>
+                            </>
+                          ) : (
+                            <div className="space-y-3 mt-3">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <input type="text" value={detailDraft.fullName} onChange={(e) => setDetailDraft((d) => ({ ...d, fullName: e.target.value }))} placeholder="Client Name" className={fieldCls} />
+                                <input type="email" value={detailDraft.email} onChange={(e) => setDetailDraft((d) => ({ ...d, email: e.target.value }))} placeholder="Client Email" className={fieldCls} />
+                                <input type="text" value={detailDraft.phone} onChange={(e) => setDetailDraft((d) => ({ ...d, phone: e.target.value }))} placeholder="Phone / WhatsApp" className={fieldCls} />
+                                <input type="text" value={detailDraft.organization} onChange={(e) => setDetailDraft((d) => ({ ...d, organization: e.target.value }))} placeholder="School / College" className={fieldCls} />
+                                <input type="text" value={detailDraft.areaName} onChange={(e) => setDetailDraft((d) => ({ ...d, areaName: e.target.value }))} placeholder="Area / Locality" className={fieldCls} />
+                                <input type="text" value={detailDraft.projectTitle} onChange={(e) => setDetailDraft((d) => ({ ...d, projectTitle: e.target.value }))} placeholder="Project Title" className={fieldCls} />
+                                <input type="text" value={detailDraft.category} onChange={(e) => setDetailDraft((d) => ({ ...d, category: e.target.value }))} placeholder="Category" className={fieldCls} />
+                                <input type="text" value={detailDraft.budgetRange} onChange={(e) => setDetailDraft((d) => ({ ...d, budgetRange: e.target.value }))} placeholder="Budget Range" className={fieldCls} />
+                                <input type="text" value={detailDraft.timeline} onChange={(e) => setDetailDraft((d) => ({ ...d, timeline: e.target.value }))} placeholder="Timeline" className={fieldCls} />
+                              </div>
+                              <textarea rows={3} value={detailDraft.description} onChange={(e) => setDetailDraft((d) => ({ ...d, description: e.target.value }))} placeholder="Project Description" className={fieldCls} />
+                              <textarea rows={2} value={detailDraft.expectedOutcome} onChange={(e) => setDetailDraft((d) => ({ ...d, expectedOutcome: e.target.value }))} placeholder="Expected Outcome" className={fieldCls} />
+                              <button
+                                type="button"
+                                disabled={savingProject}
+                                onClick={handleSaveDetails}
+                                className="rounded-full bg-brand-600 px-5 py-2 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-60"
+                              >
+                                {savingProject ? 'Saving...' : 'Save Customer & Project Details'}
+                              </button>
+                            </div>
+                          )}
                         </div>
 
                         {/* Stage / Progress / Notes Controls (Owner or Main Admin only) */}
@@ -1828,12 +1973,37 @@ export const AdminPage: React.FC = () => {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft">
                 <h2 className="font-display text-xl font-bold text-navy-900 mb-2 flex items-center gap-2">
-                  <UserPlus className="h-5 w-5 text-brand-600" /> Create Sub-Admin
+                  <UserPlus className="h-5 w-5 text-brand-600" /> Create Admin Account
                 </h2>
                 <p className="text-xs text-slate-600 mb-5 leading-relaxed">
-                  Sub-admins can accept unclaimed or dropped projects, manage their own projects &amp; bills, drop or transfer projects — but cannot view other sub-admins&apos; projects or manage admin accounts.
+                  <strong>Sub-Admin:</strong> Handles matched/open projects &amp; own bills.{' '}
+                  <strong>Manager Admin:</strong> Can view/edit all projects, customer details, bills &amp; logs — but cannot add/delete admins, schools, or projects.
                 </p>
                 <form onSubmit={handleCreateAdmin} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-navy-900 mb-1">Role</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { val: 'admin', label: 'Sub-Admin' },
+                        { val: 'manager', label: 'Manager Admin' },
+                      ].map((r) => (
+                        <button
+                          key={r.val}
+                          type="button"
+                          onClick={() => setNewAdminRole(r.val as 'admin' | 'manager')}
+                          className={`rounded-xl border-2 px-3 py-2 text-xs font-bold transition-colors ${
+                            newAdminRole === r.val
+                              ? r.val === 'manager'
+                                ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                                : 'border-brand-600 bg-brand-50 text-brand-700'
+                              : 'border-slate-200 bg-white text-slate-600'
+                          }`}
+                        >
+                          {r.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div>
                     <label className="block text-xs font-semibold text-navy-900 mb-1">Display Name</label>
                     <input type="text" value={newDisplayName} onChange={(e) => setNewDisplayName(e.target.value)} placeholder="e.g. Rahul" className={fieldCls} required />
@@ -1846,80 +2016,216 @@ export const AdminPage: React.FC = () => {
                     <label className="block text-xs font-semibold text-navy-900 mb-1">Password (min 8 chars)</label>
                     <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className={fieldCls} minLength={8} required />
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-navy-900 mb-1">Assigned School / College (optional)</label>
-                    <select value={newAdminInstId} onChange={(e) => setNewAdminInstId(e.target.value)} className={fieldCls}>
-                      <option value="">None / General</option>
-                      {institutions.map((i) => (
-                        <option key={i.id} value={i.id}>
-                          [{i.kind.toUpperCase()}] {i.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-navy-900 mb-1">Assigned Area (optional)</label>
-                    <select value={newAdminAreaId} onChange={(e) => setNewAdminAreaId(e.target.value)} className={fieldCls}>
-                      <option value="">None / General</option>
-                      {areas.map((a) => (
-                        <option key={a.id} value={a.id}>{a.name}</option>
-                      ))}
-                    </select>
-                  </div>
+
+                  {newAdminRole === 'admin' && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-semibold text-navy-900 mb-1.5">
+                          Assigned Schools / Colleges ({newAdminInstIds.length} selected)
+                        </label>
+                        <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/60 p-2 space-y-1">
+                          {institutions.map((i) => {
+                            const checked = newAdminInstIds.includes(i.id);
+                            return (
+                              <label key={i.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-white cursor-pointer text-xs">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => setNewAdminInstIds((prev) => toggleId(prev, i.id))}
+                                  className="rounded accent-brand-600"
+                                />
+                                <span className="font-mono text-[9px] uppercase text-slate-500">[{i.kind}]</span>
+                                <span className="text-navy-900 truncate">{i.name}</span>
+                              </label>
+                            );
+                          })}
+                          {institutions.length === 0 && (
+                            <p className="text-[11px] text-slate-500 px-2 py-1">Add schools/colleges in the &ldquo;Schools &amp; Areas&rdquo; tab first.</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-navy-900 mb-1.5">
+                          Assigned Areas ({newAdminAreaIds.length} selected)
+                        </label>
+                        <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5">
+                          {areas.map((a) => {
+                            const checked = newAdminAreaIds.includes(a.id);
+                            return (
+                              <button
+                                key={a.id}
+                                type="button"
+                                onClick={() => setNewAdminAreaIds((prev) => toggleId(prev, a.id))}
+                                className={`rounded-full px-3 py-1 text-xs font-semibold border transition-colors ${
+                                  checked
+                                    ? 'bg-brand-600 text-white border-brand-600'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:border-brand-300'
+                                }`}
+                              >
+                                {a.name}
+                              </button>
+                            );
+                          })}
+                          {areas.length === 0 && <p className="text-[11px] text-slate-500">No areas added yet.</p>}
+                        </div>
+                      </div>
+                    </>
+                  )}
+
                   {adminFormError && <p className="text-xs font-medium text-rose-600">{adminFormError}</p>}
                   <button type="submit" disabled={creatingAdmin} className="w-full rounded-full bg-brand-600 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700">
-                    {creatingAdmin ? 'Creating...' : 'Create Sub-Admin Login'}
+                    {creatingAdmin ? 'Creating...' : `Create ${newAdminRole === 'manager' ? 'Manager Admin' : 'Sub-Admin'} Login`}
                   </button>
                 </form>
               </div>
+
               <div className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft">
                 <h2 className="font-display text-xl font-bold text-navy-900 mb-4">Existing Admins ({adminList.length})</h2>
                 <div className="space-y-3">
-                  {adminList.map((adm) => (
-                    <div key={adm.id} className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-skywash-50 p-4">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-navy-900">{adm.display_name}</span>
-                          <span className="font-mono text-xs text-slate-500">@{adm.username}</span>
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${adm.role === 'main' ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700'}`}>
-                            {adm.role}
-                          </span>
-                          {!adm.is_active && <span className="rounded-full bg-rose-100 text-rose-700 px-2 py-0.5 text-[10px] font-mono font-bold uppercase">Disabled</span>}
+                  {adminList.map((adm) => {
+                    const isEditingThis = editingAdminId === adm.id;
+                    const assignedInstList = adm.institutions || [];
+                    const assignedAreaList = adm.areas || [];
+                    return (
+                      <div key={adm.id} className="rounded-2xl border border-slate-200 bg-skywash-50 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-navy-900">{adm.display_name}</span>
+                              <span className="font-mono text-xs text-slate-500">@{adm.username}</span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${
+                                  adm.role === 'main'
+                                    ? 'bg-brand-600 text-white'
+                                    : adm.role === 'manager'
+                                      ? 'bg-indigo-600 text-white'
+                                      : 'bg-white border border-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {adm.role}
+                              </span>
+                              {!adm.is_active && (
+                                <span className="rounded-full bg-rose-100 text-rose-700 px-2 py-0.5 text-[10px] font-mono font-bold uppercase">
+                                  Disabled
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              Last login: {adm.last_login_at ? new Date(adm.last_login_at).toLocaleString() : 'Never'}
+                            </p>
+                            {(assignedInstList.length > 0 || assignedAreaList.length > 0) && (
+                              <div className="flex flex-wrap gap-1.5 mt-2">
+                                {assignedInstList.map((inst) => (
+                                  <span key={`i-${inst.id}`} className="rounded-full bg-white border border-brand-200 px-2.5 py-0.5 text-[10px] font-semibold text-brand-700">
+                                    {inst.name}
+                                  </span>
+                                ))}
+                                {assignedAreaList.map((area) => (
+                                  <span key={`a-${area.id}`} className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                    Area: {area.name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          {adm.role !== 'main' && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => (isEditingThis ? setEditingAdminId(null) : startEditAdmin(adm))}
+                                className="rounded-full border border-brand-200 bg-white px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50"
+                              >
+                                {isEditingThis ? 'Close' : 'Edit Coverage'}
+                              </button>
+                              <button type="button" onClick={() => handleResetPassword(adm)} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-brand-300">
+                                <KeyRound className="h-3.5 w-3.5" /> Reset
+                              </button>
+                              <button type="button" onClick={() => handleToggleAdmin(adm)} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-amber-300">
+                                {adm.is_active ? 'Disable' : 'Enable'}
+                              </button>
+                              <button type="button" onClick={() => handleDeleteAdmin(adm)} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:border-rose-300 hover:text-rose-600">
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-1">
-                          Last login: {adm.last_login_at ? new Date(adm.last_login_at).toLocaleString() : 'Never'}
-                        </p>
-                        {(adm.institution_name || adm.area_name) && (
-                          <p className="text-[11px] font-semibold text-brand-700 mt-0.5">
-                            {[adm.institution_name, adm.area_name].filter(Boolean).join(' · ')}
-                          </p>
+
+                        {/* Inline Edit Coverage & Role Drawer */}
+                        {isEditingThis && adm.role !== 'main' && (
+                          <div className="border-t border-slate-200 pt-3 space-y-3 bg-white rounded-xl p-4">
+                            <div>
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">Role</label>
+                              <select value={editRole} onChange={(e) => setEditRole(e.target.value as 'admin' | 'manager')} className={fieldCls}>
+                                <option value="admin">Sub-Admin</option>
+                                <option value="manager">Manager Admin</option>
+                              </select>
+                            </div>
+                            {editRole === 'admin' && (
+                              <>
+                                <div>
+                                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                    Schools / Colleges ({editInstIds.length})
+                                  </label>
+                                  <div className="max-h-32 overflow-y-auto rounded-lg border border-slate-200 p-2 space-y-1">
+                                    {institutions.map((i) => (
+                                      <label key={i.id} className="flex items-center gap-2 text-xs cursor-pointer">
+                                        <input
+                                          type="checkbox"
+                                          checked={editInstIds.includes(i.id)}
+                                          onChange={() => setEditInstIds((prev) => toggleId(prev, i.id))}
+                                          className="accent-brand-600"
+                                        />
+                                        <span className="truncate">{i.name}</span>
+                                      </label>
+                                    ))}
+                                  </div>
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                    Areas ({editAreaIds.length})
+                                  </label>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {areas.map((a) => (
+                                      <button
+                                        key={a.id}
+                                        type="button"
+                                        onClick={() => setEditAreaIds((prev) => toggleId(prev, a.id))}
+                                        className={`rounded-full px-3 py-1 text-xs font-semibold border ${
+                                          editAreaIds.includes(a.id)
+                                            ? 'bg-brand-600 text-white border-brand-600'
+                                            : 'bg-slate-50 text-slate-700 border-slate-200'
+                                        }`}
+                                      >
+                                        {a.name}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleSaveAdminCoverage(adm)}
+                              className="rounded-full bg-brand-600 px-5 py-2 text-xs font-bold text-white hover:bg-brand-700"
+                            >
+                              Save Changes
+                            </button>
+                          </div>
                         )}
                       </div>
-                      {adm.role !== 'main' && (
-                        <div className="flex items-center gap-2">
-                          <button type="button" onClick={() => handleResetPassword(adm)} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-brand-300">
-                            <KeyRound className="h-3.5 w-3.5" /> Reset
-                          </button>
-                          <button type="button" onClick={() => handleToggleAdmin(adm)} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-amber-300">
-                            {adm.is_active ? 'Disable' : 'Enable'}
-                          </button>
-                          <button type="button" onClick={() => handleDeleteAdmin(adm)} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:border-rose-300 hover:text-rose-600">
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
           )}
 
-          {/* ================= TAB 4: ACTIVITY LOG ================= */}
-          {tab === 'activity' && (
+          {/* ================= TAB 4: ACTIVITY LOG (MAIN & MANAGER ONLY) ================= */}
+          {tab === 'activity' && isPrivileged && (
             <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-soft">
               <h2 className="font-display text-xl font-bold text-navy-900 mb-4">
-                {isMainAdmin ? 'Full Team Activity Log' : 'My Activity Log'}
+                Full Team Activity Log
               </h2>
               <div className="space-y-2">
                 {activityLogs.map((log) => (

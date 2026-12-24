@@ -77,7 +77,7 @@ db.exec(`
     username TEXT UNIQUE NOT NULL,
     display_name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('main', 'admin')),
+    role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('main', 'manager', 'admin')),
     is_active INTEGER NOT NULL DEFAULT 1,
     created_by TEXT DEFAULT 'system',
     created_at TEXT NOT NULL,
@@ -180,6 +180,45 @@ ensureColumn('admins', 'institution_id', 'INTEGER');
 ensureColumn('admins', 'institution_name', "TEXT DEFAULT ''");
 ensureColumn('admins', 'area_id', 'INTEGER');
 ensureColumn('admins', 'area_name', "TEXT DEFAULT ''");
+ensureColumn('admins', 'institutions_json', "TEXT DEFAULT '[]'");
+ensureColumn('admins', 'areas_json', "TEXT DEFAULT '[]'");
+
+// Migrate legacy SQLite admins CHECK constraint to allow 'manager' role safely
+const adminsMeta = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='admins'`).get();
+if (adminsMeta?.sql && !adminsMeta.sql.includes("'manager'")) {
+  db.exec(`PRAGMA foreign_keys = OFF;`);
+  db.exec(`
+    CREATE TABLE admins_v4 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT UNIQUE NOT NULL,
+      display_name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('main', 'manager', 'admin')),
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT DEFAULT 'system',
+      created_at TEXT NOT NULL,
+      last_login_at TEXT DEFAULT '',
+      institution_kind TEXT DEFAULT '',
+      institution_id INTEGER,
+      institution_name TEXT DEFAULT '',
+      area_id INTEGER,
+      area_name TEXT DEFAULT '',
+      institutions_json TEXT DEFAULT '[]',
+      areas_json TEXT DEFAULT '[]'
+    );
+    INSERT INTO admins_v4 (
+      id, username, display_name, password_hash, role, is_active, created_by, created_at, last_login_at,
+      institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json
+    )
+    SELECT
+      id, username, display_name, password_hash, role, is_active, created_by, created_at, last_login_at,
+      institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json
+    FROM admins;
+    DROP TABLE admins;
+    ALTER TABLE admins_v4 RENAME TO admins;
+  `);
+  db.exec(`PRAGMA foreign_keys = ON;`);
+}
 
 // Map legacy 'new' status to 'submitted' smoothly for existing rows
 db.prepare(`UPDATE enquiries SET status = 'submitted' WHERE status = 'new'`).run();

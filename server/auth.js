@@ -185,3 +185,17 @@ export async function requireMainAdmin(req, res, next) {
     return next(err);
   }
 }
+
+export async function requireMainOrManager(req, res, next) {
+  try {
+    const session = await getSessionFromReq(req);
+    if (!session) return res.status(401).json({ error: 'Authentication required.' });
+    if (session.role !== 'main' && session.role !== 'manager') {
+      return res.status(403).json({ error: 'Main Admin or Manager Admin permission required.' });
+    }
+    req.admin = session;
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}

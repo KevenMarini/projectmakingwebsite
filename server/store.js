@@ -111,7 +111,34 @@ export async function findAdminByUsername(username) {
 }
 
 const ADMIN_PUBLIC_FIELDS =
-  'id, username, display_name, role, is_active, created_by, created_at, last_login_at, institution_kind, institution_id, institution_name, area_id, area_name';
+  'id, username, display_name, role, is_active, created_by, created_at, last_login_at, institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json';
+
+function parseJsonArray(val) {
+  if (Array.isArray(val)) return val;
+  if (typeof val === 'string') {
+    try {
+      const parsed = JSON.parse(val || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function hydrateAdmin(row) {
+  if (!row) return null;
+  let institutions = parseJsonArray(row.institutions_json);
+  let areas = parseJsonArray(row.areas_json);
+  // Legacy single-value compatibility
+  if (institutions.length === 0 && row.institution_id && row.institution_name) {
+    institutions = [{ id: Number(row.institution_id), kind: row.institution_kind || '', name: row.institution_name }];
+  }
+  if (areas.length === 0 && row.area_id && row.area_name) {
+    areas = [{ id: Number(row.area_id), name: row.area_name }];
+  }
+  return { ...row, institutions, areas };
+}
 
 export async function findAdminById(id) {
   if (useSupabase) {
@@ -120,9 +147,9 @@ export async function findAdminById(id) {
       .select(ADMIN_PUBLIC_FIELDS)
       .eq('id', id)
       .maybeSingle();
-    return must(res, 'findAdminById');
+    return hydrateAdmin(must(res, 'findAdminById'));
   }
-  return sqliteDb.prepare(`SELECT ${ADMIN_PUBLIC_FIELDS} FROM admins WHERE id = ?`).get(id) || null;
+  return hydrateAdmin(sqliteDb.prepare(`SELECT ${ADMIN_PUBLIC_FIELDS} FROM admins WHERE id = ?`).get(id) || null);
 }
 
 export async function listAdmins() {
@@ -132,29 +159,31 @@ export async function listAdmins() {
       .select(ADMIN_PUBLIC_FIELDS)
       .order('role', { ascending: false })
       .order('created_at', { ascending: true });
-    return must(res, 'listAdmins') || [];
+    return (must(res, 'listAdmins') || []).map(hydrateAdmin);
   }
   return sqliteDb
     .prepare(`SELECT ${ADMIN_PUBLIC_FIELDS} FROM admins ORDER BY role DESC, created_at ASC`)
-    .all();
+    .all()
+    .map(hydrateAdmin);
 }
 
 export async function listActiveAdminDirectory() {
   if (useSupabase) {
     const res = await supabase
       .from('admins')
-      .select('id, username, display_name, role, institution_kind, institution_id, institution_name, area_id, area_name')
+      .select('id, username, display_name, role, institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json')
       .eq('is_active', true)
       .order('role', { ascending: false })
       .order('display_name', { ascending: true });
-    return must(res, 'listActiveAdminDirectory') || [];
+    return (must(res, 'listActiveAdminDirectory') || []).map(hydrateAdmin);
   }
   return sqliteDb
     .prepare(
-      `SELECT id, username, display_name, role, institution_kind, institution_id, institution_name, area_id, area_name
+      `SELECT id, username, display_name, role, institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json
        FROM admins WHERE is_active = 1 ORDER BY role DESC, display_name ASC`
     )
-    .all();
+    .all()
+    .map(hydrateAdmin);
 }
 
 export async function createAdmin({
@@ -168,8 +197,21 @@ export async function createAdmin({
   institutionName = '',
   areaId = null,
   areaName = '',
+  institutions = [],
+  areas = [],
 }) {
   const now = new Date().toISOString();
+  const safeInsts = Array.isArray(institutions) ? institutions : [];
+  const safeAreas = Array.isArray(areas) ? areas : [];
+  const firstInst = safeInsts[0];
+  const firstArea = safeAreas[0];
+
+  const finalInstKind = firstInst?.kind || institutionKind || '';
+  const finalInstId = firstInst?.id ?? institutionId ?? null;
+  const finalInstName = firstInst?.name || institutionName || '';
+  const finalAreaId = firstArea?.id ?? areaId ?? null;
+  const finalAreaName = firstArea?.name || areaName || '';
+
   if (useSupabase) {
     const res = await supabase
       .from('admins')
@@ -180,23 +222,26 @@ export async function createAdmin({
         role,
         is_active: true,
         created_by: createdBy,
-        institution_kind: institutionKind,
-        institution_id: institutionId,
-        institution_name: institutionName,
-        area_id: areaId,
-        area_name: areaName,
+        institution_kind: finalInstKind,
+        institution_id: finalInstId,
+        institution_name: finalInstName,
+        area_id: finalAreaId,
+        area_name: finalAreaName,
+        institutions_json: safeInsts,
+        areas_json: safeAreas,
         created_at: now,
       })
       .select(ADMIN_PUBLIC_FIELDS)
       .single();
-    return must(res, 'createAdmin');
+    return hydrateAdmin(must(res, 'createAdmin'));
   }
   const result = sqliteDb
     .prepare(
       `INSERT INTO admins (
         username, display_name, password_hash, role, is_active, created_by,
-        institution_kind, institution_id, institution_name, area_id, area_name, created_at
-      ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`
+        institution_kind, institution_id, institution_name, area_id, area_name,
+        institutions_json, areas_json, created_at
+      ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       username,
@@ -204,27 +249,31 @@ export async function createAdmin({
       passwordHash,
       role,
       createdBy,
-      institutionKind,
-      institutionId,
-      institutionName,
-      areaId,
-      areaName,
+      finalInstKind,
+      finalInstId,
+      finalInstName,
+      finalAreaId,
+      finalAreaName,
+      JSON.stringify(safeInsts),
+      JSON.stringify(safeAreas),
       now
     );
-  return {
+  return hydrateAdmin({
     id: Number(result.lastInsertRowid),
     username,
     display_name: displayName,
     role,
     is_active: 1,
     created_by: createdBy,
-    institution_kind: institutionKind,
-    institution_id: institutionId,
-    institution_name: institutionName,
-    area_id: areaId,
-    area_name: areaName,
+    institution_kind: finalInstKind,
+    institution_id: finalInstId,
+    institution_name: finalInstName,
+    area_id: finalAreaId,
+    area_name: finalAreaName,
+    institutions_json: safeInsts,
+    areas_json: safeAreas,
     created_at: now,
-  };
+  });
 }
 
 export async function updateAdmin(id, patch) {
@@ -233,11 +282,19 @@ export async function updateAdmin(id, patch) {
     if (patch.isActive !== undefined) update.is_active = Boolean(patch.isActive);
     if (patch.passwordHash !== undefined) update.password_hash = patch.passwordHash;
     if (patch.lastLoginAt !== undefined) update.last_login_at = patch.lastLoginAt;
-    if (patch.institutionKind !== undefined) update.institution_kind = patch.institutionKind;
-    if (patch.institutionId !== undefined) update.institution_id = patch.institutionId;
-    if (patch.institutionName !== undefined) update.institution_name = patch.institutionName;
-    if (patch.areaId !== undefined) update.area_id = patch.areaId;
-    if (patch.areaName !== undefined) update.area_name = patch.areaName;
+    if (patch.role !== undefined) update.role = patch.role;
+    if (patch.displayName !== undefined) update.display_name = patch.displayName;
+    if (patch.institutions !== undefined) {
+      update.institutions_json = patch.institutions;
+      update.institution_id = patch.institutions[0]?.id ?? null;
+      update.institution_kind = patch.institutions[0]?.kind ?? '';
+      update.institution_name = patch.institutions[0]?.name ?? '';
+    }
+    if (patch.areas !== undefined) {
+      update.areas_json = patch.areas;
+      update.area_id = patch.areas[0]?.id ?? null;
+      update.area_name = patch.areas[0]?.name ?? '';
+    }
     const res = await supabase.from('admins').update(update).eq('id', id);
     if (res.error) throw new Error(res.error.message);
     return;
@@ -245,11 +302,24 @@ export async function updateAdmin(id, patch) {
   if (patch.isActive !== undefined) sqliteDb.prepare(`UPDATE admins SET is_active = ? WHERE id = ?`).run(patch.isActive ? 1 : 0, id);
   if (patch.passwordHash !== undefined) sqliteDb.prepare(`UPDATE admins SET password_hash = ? WHERE id = ?`).run(patch.passwordHash, id);
   if (patch.lastLoginAt !== undefined) sqliteDb.prepare(`UPDATE admins SET last_login_at = ? WHERE id = ?`).run(patch.lastLoginAt, id);
-  if (patch.institutionKind !== undefined) sqliteDb.prepare(`UPDATE admins SET institution_kind = ? WHERE id = ?`).run(patch.institutionKind, id);
-  if (patch.institutionId !== undefined) sqliteDb.prepare(`UPDATE admins SET institution_id = ? WHERE id = ?`).run(patch.institutionId, id);
-  if (patch.institutionName !== undefined) sqliteDb.prepare(`UPDATE admins SET institution_name = ? WHERE id = ?`).run(patch.institutionName, id);
-  if (patch.areaId !== undefined) sqliteDb.prepare(`UPDATE admins SET area_id = ? WHERE id = ?`).run(patch.areaId, id);
-  if (patch.areaName !== undefined) sqliteDb.prepare(`UPDATE admins SET area_name = ? WHERE id = ?`).run(patch.areaName, id);
+  if (patch.role !== undefined) sqliteDb.prepare(`UPDATE admins SET role = ? WHERE id = ?`).run(patch.role, id);
+  if (patch.displayName !== undefined) sqliteDb.prepare(`UPDATE admins SET display_name = ? WHERE id = ?`).run(patch.displayName, id);
+  if (patch.institutions !== undefined) {
+    sqliteDb
+      .prepare(`UPDATE admins SET institutions_json = ?, institution_id = ?, institution_kind = ?, institution_name = ? WHERE id = ?`)
+      .run(
+        JSON.stringify(patch.institutions),
+        patch.institutions[0]?.id ?? null,
+        patch.institutions[0]?.kind ?? '',
+        patch.institutions[0]?.name ?? '',
+        id
+      );
+  }
+  if (patch.areas !== undefined) {
+    sqliteDb
+      .prepare(`UPDATE admins SET areas_json = ?, area_id = ?, area_name = ? WHERE id = ?`)
+      .run(JSON.stringify(patch.areas), patch.areas[0]?.id ?? null, patch.areas[0]?.name ?? '', id);
+  }
 }
 
 export async function deleteAdmin(id) {

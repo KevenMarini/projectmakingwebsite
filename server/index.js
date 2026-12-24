@@ -15,6 +15,7 @@ import {
   hashPassword,
   requireAdmin,
   requireMainAdmin,
+  requireMainOrManager,
   seedMainAdminIfNeeded,
   setSessionCookie,
   signSession,
@@ -391,24 +392,39 @@ app.post('/api/admin/logout', (_req, res) => {
 // Main Admin can view/edit everything!
 // ============================================================================
 
+function isPrivilegedRole(role) {
+  return role === 'main' || role === 'manager';
+}
+
 function normMatch(str = '') {
   return String(str).toLowerCase().replace(/[^a-z0-9]/g, '').trim();
 }
 
+function isEnteredAsOther(enquiry) {
+  if (!enquiry) return false;
+  if (enquiry.institution_kind === 'other') return true;
+  if (!enquiry.institution_id && enquiry.organization && enquiry.organization.trim().length > 0) return true;
+  if (!enquiry.area_id && enquiry.area_name && enquiry.area_name.trim().length > 0) return true;
+  return false;
+}
+
 function doesAdminMatchEnquiry(admin, enquiry) {
-  if (!admin || !enquiry || admin.role === 'main') return false;
-  if (admin.institution_id && enquiry.institution_id && Number(admin.institution_id) === Number(enquiry.institution_id)) {
-    return true;
+  if (!admin || !enquiry || isPrivilegedRole(admin.role)) return false;
+
+  const adminInsts = Array.isArray(admin.institutions) ? admin.institutions : [];
+  const adminAreas = Array.isArray(admin.areas) ? admin.areas : [];
+
+  for (const inst of adminInsts) {
+    if (enquiry.institution_id && Number(inst.id) === Number(enquiry.institution_id)) return true;
+    if (enquiry.organization && inst.name && normMatch(inst.name) === normMatch(enquiry.organization)) return true;
   }
-  if (admin.institution_name && enquiry.organization && normMatch(admin.institution_name) === normMatch(enquiry.organization)) {
-    return true;
+  for (const area of adminAreas) {
+    if (enquiry.area_id && Number(area.id) === Number(enquiry.area_id)) return true;
+    if (enquiry.area_name && area.name && normMatch(area.name) === normMatch(enquiry.area_name)) return true;
   }
-  if (admin.area_id && enquiry.area_id && Number(admin.area_id) === Number(enquiry.area_id)) {
-    return true;
-  }
-  if (admin.area_name && enquiry.area_name && normMatch(admin.area_name) === normMatch(enquiry.area_name)) {
-    return true;
-  }
+  // Legacy fallback
+  if (admin.institution_id && enquiry.institution_id && Number(admin.institution_id) === Number(enquiry.institution_id)) return true;
+  if (admin.area_id && enquiry.area_id && Number(admin.area_id) === Number(enquiry.area_id)) return true;
   return false;
 }
 
@@ -418,7 +434,7 @@ function getPoolStatus(row) {
 
 function canAdminAccessProject(admin, project) {
   if (!admin || !project) return false;
-  if (admin.role === 'main') return true;
+  if (isPrivilegedRole(admin.role)) return true;
   const pool = getPoolStatus(project);
   if (pool === 'claimed') {
     return Number(project.assigned_admin_id) === Number(admin.uid);
@@ -428,7 +444,7 @@ function canAdminAccessProject(admin, project) {
 
 function canAdminModifyProject(admin, project) {
   if (!admin || !project) return false;
-  if (admin.role === 'main') return true;
+  if (isPrivilegedRole(admin.role)) return true;
   return getPoolStatus(project) === 'claimed' && Number(project.assigned_admin_id) === Number(admin.uid);
 }
 
@@ -446,7 +462,8 @@ app.get(
   '/api/admin/enquiries',
   requireAdmin,
   wrap(async (req, res) => {
-    const rawView = cleanText(req.query.view, 32) || (req.admin.role === 'main' ? 'all_master' : 'matched');
+    const isPrivileged = isPrivilegedRole(req.admin.role);
+    const rawView = cleanText(req.query.view, 32) || (isPrivileged ? 'all_master' : 'matched');
     const rawStatus = cleanText(req.query.status, 32);
     const statusFilter = rawStatus && VALID_STATUSES.has(rawStatus) ? rawStatus : '';
 
@@ -454,18 +471,19 @@ app.get(
       store.listEnquiries(statusFilter),
       store.listActiveAdminDirectory(),
     ]);
-    const isMain = req.admin.role === 'main';
     const myUid = Number(req.admin.uid);
     const me = activeAdmins.find((a) => Number(a.id) === myUid) || { role: req.admin.role };
-    const subAdmins = activeAdmins.filter((a) => a.role !== 'main');
+    const subAdmins = activeAdmins.filter((a) => !isPrivilegedRole(a.role));
 
     const annotate = (row) => {
       const matchedAdmins = subAdmins.filter((a) => doesAdminMatchEnquiry(a, row));
       const ps = getPoolStatus(row);
       const passedOn = Boolean(row.passed_on);
-      const isRestrictedToMatched = ps === 'available' && !passedOn && matchedAdmins.length > 0;
-      const matchedToMe = !isMain && isRestrictedToMatched && doesAdminMatchEnquiry(me, row);
-      return { row, ps, matchedAdmins, isRestrictedToMatched, matchedToMe };
+      const otherEntry = isEnteredAsOther(row);
+      // If customer entered "Other" (manual school/college/area), ALWAYS show in All Available for everyone!
+      const isRestrictedToMatched = ps === 'available' && !passedOn && !otherEntry && matchedAdmins.length > 0;
+      const matchedToMe = !isPrivileged && isRestrictedToMatched && doesAdminMatchEnquiry(me, row);
+      return { row, ps, matchedAdmins, isRestrictedToMatched, matchedToMe, otherEntry };
     };
 
     const annotated = allRows.map(annotate);
@@ -479,8 +497,8 @@ app.get(
       all_master: allRows.length,
     };
     for (const a of annotated) {
-      if (a.matchedToMe) poolCounts.matched += 1;
-      if (a.ps === 'available' && (isMain || !a.isRestrictedToMatched)) poolCounts.available += 1;
+      if (isPrivileged ? a.isRestrictedToMatched : a.matchedToMe) poolCounts.matched += 1;
+      if (a.ps === 'available' && (isPrivileged || !a.isRestrictedToMatched)) poolCounts.available += 1;
       if (a.ps === 'dropped') poolCounts.dropped += 1;
       if (a.ps === 'claimed' && Number(a.row.assigned_admin_id) === myUid) poolCounts.mine += 1;
       if (Number(a.row.transfer_to_admin_id) === myUid) poolCounts.transfers += 1;
@@ -490,12 +508,12 @@ app.get(
       const isMine = ps === 'claimed' && Number(row.assigned_admin_id) === myUid;
       const isIncomingTransfer = Number(row.transfer_to_admin_id) === myUid;
 
-      if (rawView === 'matched') return isMain ? isRestrictedToMatched : matchedToMe;
-      if (rawView === 'available') return ps === 'available' && (isMain || !isRestrictedToMatched);
+      if (rawView === 'matched') return isPrivileged ? isRestrictedToMatched : matchedToMe;
+      if (rawView === 'available') return ps === 'available' && (isPrivileged || !isRestrictedToMatched);
       if (rawView === 'dropped') return ps === 'dropped';
       if (rawView === 'mine') return isMine;
       if (rawView === 'transfers') return isIncomingTransfer;
-      return isMain ? true : matchedToMe || (ps === 'available' && !isRestrictedToMatched) || ps === 'dropped' || isMine || isIncomingTransfer;
+      return isPrivileged ? true : matchedToMe || (ps === 'available' && !isRestrictedToMatched) || ps === 'dropped' || isMine || isIncomingTransfer;
     });
 
     const enriched = await Promise.all(
@@ -822,6 +840,24 @@ app.patch(
       nextProgress = STAGE_PROGRESS_DEFAULT[nextStatus] ?? existing.progress_percent;
     }
 
+    const isPrivileged = isPrivilegedRole(req.admin.role);
+    const hasDetailEdits =
+      req.body?.fullName !== undefined ||
+      req.body?.email !== undefined ||
+      req.body?.phone !== undefined ||
+      req.body?.organization !== undefined ||
+      req.body?.areaName !== undefined ||
+      req.body?.projectTitle !== undefined ||
+      req.body?.description !== undefined ||
+      req.body?.expectedOutcome !== undefined ||
+      req.body?.category !== undefined ||
+      req.body?.budgetRange !== undefined ||
+      req.body?.timeline !== undefined;
+
+    if (hasDetailEdits && !isPrivileged) {
+      return res.status(403).json({ error: 'Only Main Admin or Manager Admin can edit customer or project details.' });
+    }
+
     const patch = {
       status: nextStatus,
       progress_percent: nextProgress,
@@ -840,13 +876,28 @@ app.patch(
       updated_at: new Date().toISOString(),
     };
 
+    if (isPrivileged) {
+      if (req.body?.fullName !== undefined) patch.full_name = cleanText(req.body.fullName, 120);
+      if (req.body?.email !== undefined) patch.email = cleanText(req.body.email, 180).toLowerCase();
+      if (req.body?.phone !== undefined) patch.phone = cleanText(req.body.phone, 40);
+      if (req.body?.organization !== undefined) patch.organization = cleanText(req.body.organization, 160);
+      if (req.body?.institutionKind !== undefined) patch.institution_kind = cleanText(req.body.institutionKind, 20);
+      if (req.body?.areaName !== undefined) patch.area_name = cleanText(req.body.areaName, 120);
+      if (req.body?.projectTitle !== undefined) patch.project_title = cleanText(req.body.projectTitle, 160);
+      if (req.body?.category !== undefined) patch.category = cleanText(req.body.category, 120);
+      if (req.body?.description !== undefined) patch.description = cleanText(req.body.description, 4000);
+      if (req.body?.expectedOutcome !== undefined) patch.expected_outcome = cleanText(req.body.expectedOutcome, 2500);
+      if (req.body?.budgetRange !== undefined) patch.budget_range = cleanText(req.body.budgetRange, 80);
+      if (req.body?.timeline !== undefined) patch.timeline = cleanText(req.body.timeline, 80);
+    }
+
     await store.updateEnquiry(id, patch);
     await store.logActivity({
       actorUsername: req.admin.sub,
       actorRole: req.admin.role,
-      action: 'update_project',
+      action: hasDetailEdits ? 'edit_details' : 'update_project',
       target: existing.reference_id,
-      details: `Stage: ${nextStatus} (${nextProgress}%)`,
+      details: hasDetailEdits ? 'Updated customer/project details' : `Stage: ${nextStatus} (${nextProgress}%)`,
     });
 
     return res.json({ ok: true, id, ...patch });
@@ -973,9 +1024,9 @@ app.get(
   requireAdmin,
   wrap(async (req, res) => {
     const allBills = await store.listAllBillsWithProjects();
-    // Sub-admins see bills only for projects they own; Main Admin sees everything
+    // Sub-admins see bills only for projects they own; Main Admin & Manager see ALL bills
     let bills = allBills;
-    if (req.admin.role !== 'main') {
+    if (!isPrivilegedRole(req.admin.role)) {
       const mine = await store.listEnquiries('');
       const myIds = new Set(
         mine
@@ -997,15 +1048,12 @@ app.get(
   })
 );
 
+// STRICTLY Main Admin & Manager Admin ONLY — Sub-admins CANNOT view logs!
 app.get(
   '/api/admin/activity',
-  requireAdmin,
-  wrap(async (req, res) => {
-    const allLogs = await store.listActivityLogs(120);
-    const logs =
-      req.admin.role === 'main'
-        ? allLogs
-        : allLogs.filter((l) => l.actor_username === req.admin.sub);
+  requireMainOrManager,
+  wrap(async (_req, res) => {
+    const logs = await store.listActivityLogs(150);
     res.json({ logs });
   })
 );
@@ -1090,17 +1138,26 @@ app.post(
       return res.status(409).json({ error: 'That username already exists.' });
     }
 
+    const role = req.body?.role === 'manager' ? 'manager' : 'admin';
+    const institutions = Array.isArray(req.body?.institutions)
+      ? req.body.institutions
+          .filter((i) => i && i.name)
+          .map((i) => ({ id: Number(i.id), kind: cleanText(i.kind, 20), name: cleanText(i.name, 160) }))
+      : [];
+    const areas = Array.isArray(req.body?.areas)
+      ? req.body.areas
+          .filter((a) => a && a.name)
+          .map((a) => ({ id: Number(a.id), name: cleanText(a.name, 120) }))
+      : [];
+
     const admin = await store.createAdmin({
       username,
       displayName,
       passwordHash: hashPassword(password),
-      role: 'admin',
+      role,
       createdBy: req.admin.sub,
-      institutionKind: cleanText(req.body?.institutionKind, 20),
-      institutionId: req.body?.institutionId ? Number(req.body.institutionId) || null : null,
-      institutionName: cleanText(req.body?.institutionName, 160),
-      areaId: req.body?.areaId ? Number(req.body.areaId) || null : null,
-      areaName: cleanText(req.body?.areaName, 120),
+      institutions,
+      areas,
     });
 
     await store.logActivity({
@@ -1108,7 +1165,7 @@ app.post(
       actorRole: req.admin.role,
       action: 'create_admin',
       target: username,
-      details: `Created admin account for ${displayName}`,
+      details: `Created ${role} account for ${displayName}`,
     });
 
     return res.status(201).json({ ok: true, admin });
@@ -1150,11 +1207,33 @@ app.patch(
       });
     }
 
-    if (req.body?.institutionKind !== undefined) patch.institutionKind = cleanText(req.body.institutionKind, 20);
-    if (req.body?.institutionId !== undefined) patch.institutionId = req.body.institutionId ? Number(req.body.institutionId) || null : null;
-    if (req.body?.institutionName !== undefined) patch.institutionName = cleanText(req.body.institutionName, 160);
-    if (req.body?.areaId !== undefined) patch.areaId = req.body.areaId ? Number(req.body.areaId) || null : null;
-    if (req.body?.areaName !== undefined) patch.areaName = cleanText(req.body.areaName, 120);
+    if (req.body?.role === 'admin' || req.body?.role === 'manager') {
+      if (target.role !== 'main') patch.role = req.body.role;
+    }
+    if (Array.isArray(req.body?.institutions)) {
+      patch.institutions = req.body.institutions
+        .filter((i) => i && i.name)
+        .map((i) => ({ id: Number(i.id), kind: cleanText(i.kind, 20), name: cleanText(i.name, 160) }));
+      await store.logActivity({
+        actorUsername: req.admin.sub,
+        actorRole: req.admin.role,
+        action: 'update_admin_coverage',
+        target: target.username,
+        details: `Updated schools/colleges (${patch.institutions.length})`,
+      });
+    }
+    if (Array.isArray(req.body?.areas)) {
+      patch.areas = req.body.areas
+        .filter((a) => a && a.name)
+        .map((a) => ({ id: Number(a.id), name: cleanText(a.name, 120) }));
+      await store.logActivity({
+        actorUsername: req.admin.sub,
+        actorRole: req.admin.role,
+        action: 'update_admin_coverage',
+        target: target.username,
+        details: `Updated areas (${patch.areas.length})`,
+      });
+    }
 
     if (Object.keys(patch).length > 0) {
       await store.updateAdmin(id, patch);
