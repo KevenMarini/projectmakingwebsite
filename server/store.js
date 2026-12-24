@@ -145,6 +145,23 @@ export async function listAdmins() {
     .all();
 }
 
+export async function listActiveAdminDirectory() {
+  if (useSupabase) {
+    const res = await supabase
+      .from('admins')
+      .select('id, username, display_name, role')
+      .eq('is_active', true)
+      .order('role', { ascending: false })
+      .order('display_name', { ascending: true });
+    return must(res, 'listActiveAdminDirectory') || [];
+  }
+  return sqliteDb
+    .prepare(
+      `SELECT id, username, display_name, role FROM admins WHERE is_active = 1 ORDER BY role DESC, display_name ASC`
+    )
+    .all();
+}
+
 export async function createAdmin({ username, displayName, passwordHash, role = 'admin', createdBy = 'system' }) {
   const now = new Date().toISOString();
   if (useSupabase) {

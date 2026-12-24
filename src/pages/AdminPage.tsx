@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  ArrowDownCircle,
+  ArrowRightLeft,
+  CheckCircle2,
   Download,
   ExternalLink,
   FolderKanban,
+  Inbox,
   KeyRound,
   Loader2,
   Lock,
@@ -16,10 +20,41 @@ import {
   Trash2,
   UserPlus,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { apiUrl } from '../config/api';
 import { ALL_STAGES, formatINR, getStageMeta } from '../config/stages';
 import { SeoHead } from '../components/SeoHead';
+
+const TOKEN_KEY = 'pj_admin_token';
+
+function getStoredToken(): string {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function setStoredToken(token: string) {
+  try {
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function authFetch(path: string, init: RequestInit = {}) {
+  const token = getStoredToken();
+  const headers = new Headers(init.headers || {});
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return fetch(apiUrl(path), {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
+}
 
 interface AdminUser {
   id: number;
@@ -27,7 +62,7 @@ interface AdminUser {
   displayName?: string;
   display_name?: string;
   role: 'main' | 'admin';
-  is_active?: number;
+  is_active?: number | boolean;
   created_by?: string;
   created_at?: string;
   last_login_at?: string;
@@ -77,7 +112,6 @@ interface ProjectBillRecord {
   reference_id?: string;
   project_title?: string;
   client_name?: string;
-  project_status?: string;
 }
 
 interface EnquiryRecord {
@@ -103,6 +137,17 @@ interface EnquiryRecord {
   estimated_delivery: string;
   public_summary: string;
   admin_notes: string;
+  pool_status: 'available' | 'claimed' | 'dropped';
+  assigned_admin_id: number | null;
+  assigned_admin_username: string;
+  assigned_admin_name: string;
+  assigned_at: string;
+  dropped_by_username: string;
+  dropped_reason: string;
+  transfer_to_admin_id: number | null;
+  transfer_to_username: string;
+  transfer_to_name: string;
+  transfer_note: string;
   created_at: string;
   updated_at: string;
   attachments: AttachmentRecord[];
@@ -122,6 +167,7 @@ interface ActivityLog {
 }
 
 type AdminTab = 'projects' | 'billing' | 'admins' | 'activity';
+type PoolView = 'available' | 'dropped' | 'mine' | 'transfers' | 'all_master';
 
 export const AdminPage: React.FC = () => {
   const [checking, setChecking] = useState(true);
@@ -135,11 +181,21 @@ export const AdminPage: React.FC = () => {
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [tab, setTab] = useState<AdminTab>('projects');
+  const [poolView, setPoolView] = useState<PoolView>('available');
   const [enquiries, setEnquiries] = useState<EnquiryRecord[]>([]);
-  const [counts, setCounts] = useState<Record<string, number>>({ total: 0 });
+  const [poolCounts, setPoolCounts] = useState({
+    available: 0,
+    dropped: 0,
+    mine: 0,
+    transfers: 0,
+    all_master: 0,
+  });
   const [filterStatus, setFilterStatus] = useState('');
   const [loadingList, setLoadingList] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+
+  // Safe active admin directory (for transfer dropdown)
+  const [directory, setDirectory] = useState<AdminUser[]>([]);
 
   // Project edit state
   const [statusDraft, setStatusDraft] = useState('submitted');
@@ -148,7 +204,14 @@ export const AdminPage: React.FC = () => {
   const [publicSummaryDraft, setPublicSummaryDraft] = useState('');
   const [noteDraft, setNoteDraft] = useState('');
   const [savingProject, setSavingProject] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
   const [toast, setToast] = useState('');
+  const [toastTone, setToastTone] = useState<'ok' | 'err'>('ok');
+
+  // Drop / Transfer form state
+  const [dropReason, setDropReason] = useState('');
+  const [transferTargetId, setTransferTargetId] = useState('');
+  const [transferNote, setTransferNote] = useState('');
 
   // Public update post state
   const [updTitle, setUpdTitle] = useState('');
@@ -181,18 +244,21 @@ export const AdminPage: React.FC = () => {
 
   const isMainAdmin = currentUser?.role === 'main';
 
-  const notify = (msg: string) => {
+  const notify = (msg: string, tone: 'ok' | 'err' = 'ok') => {
+    setToastTone(tone);
     setToast(msg);
-    window.setTimeout(() => setToast(''), 2800);
+    window.setTimeout(() => setToast(''), 3400);
   };
 
   const checkSession = useCallback(async () => {
     try {
-      const res = await fetch(apiUrl('/api/admin/session'), { credentials: 'include' });
+      const res = await authFetch('/api/admin/session');
       const data = await res.json();
       setAuthenticated(Boolean(data.authenticated));
       setCurrentUser(data.user || null);
       setMailerConfigured(Boolean(data.mailerConfigured));
+      if (data.user?.role === 'main') setPoolView('all_master');
+      else if (data.user) setPoolView('available');
     } catch {
       setAuthenticated(false);
     } finally {
@@ -200,26 +266,39 @@ export const AdminPage: React.FC = () => {
     }
   }, []);
 
-  const fetchEnquiries = useCallback(async (status = filterStatus) => {
-    setLoadingList(true);
-    try {
-      const q = status ? `?status=${encodeURIComponent(status)}` : '';
-      const res = await fetch(apiUrl(`/api/admin/enquiries${q}`), { credentials: 'include' });
-      if (res.status === 401) {
-        setAuthenticated(false);
-        return;
+  const fetchEnquiries = useCallback(
+    async (view = poolView, status = filterStatus) => {
+      setLoadingList(true);
+      try {
+        const params = new URLSearchParams({ view });
+        if (status) params.set('status', status);
+        const res = await authFetch(`/api/admin/enquiries?${params.toString()}`);
+        if (res.status === 401) {
+          setStoredToken('');
+          setAuthenticated(false);
+          return;
+        }
+        const data = await res.json();
+        setEnquiries(data.enquiries || []);
+        if (data.poolCounts) setPoolCounts(data.poolCounts);
+        setMailerConfigured(Boolean(data.mailerConfigured));
+      } finally {
+        setLoadingList(false);
       }
+    },
+    [poolView, filterStatus]
+  );
+
+  const fetchDirectory = useCallback(async () => {
+    const res = await authFetch('/api/admin/directory');
+    if (res.ok) {
       const data = await res.json();
-      setEnquiries(data.enquiries || []);
-      setCounts(data.counts || { total: 0 });
-      setMailerConfigured(Boolean(data.mailerConfigured));
-    } finally {
-      setLoadingList(false);
+      setDirectory(data.admins || []);
     }
-  }, [filterStatus]);
+  }, []);
 
   const fetchBilling = useCallback(async () => {
-    const res = await fetch(apiUrl('/api/admin/billing'), { credentials: 'include' });
+    const res = await authFetch('/api/admin/billing');
     if (res.ok) {
       const data = await res.json();
       setAllBills(data.bills || []);
@@ -228,7 +307,7 @@ export const AdminPage: React.FC = () => {
   }, []);
 
   const fetchAdmins = useCallback(async () => {
-    const res = await fetch(apiUrl('/api/admin/users'), { credentials: 'include' });
+    const res = await authFetch('/api/admin/users');
     if (res.ok) {
       const data = await res.json();
       setAdminList(data.admins || []);
@@ -236,7 +315,7 @@ export const AdminPage: React.FC = () => {
   }, []);
 
   const fetchActivity = useCallback(async () => {
-    const res = await fetch(apiUrl('/api/admin/activity'), { credentials: 'include' });
+    const res = await authFetch('/api/admin/activity');
     if (res.ok) {
       const data = await res.json();
       setActivityLogs(data.logs || []);
@@ -249,8 +328,9 @@ export const AdminPage: React.FC = () => {
 
   useEffect(() => {
     if (!authenticated) return;
-    fetchEnquiries(filterStatus);
-  }, [authenticated, filterStatus, fetchEnquiries]);
+    fetchEnquiries(poolView, filterStatus);
+    fetchDirectory();
+  }, [authenticated, poolView, filterStatus, fetchEnquiries, fetchDirectory]);
 
   useEffect(() => {
     if (!authenticated) return;
@@ -268,6 +348,9 @@ export const AdminPage: React.FC = () => {
     setEstDeliveryDraft(selected.estimated_delivery || '');
     setPublicSummaryDraft(selected.public_summary || '');
     setNoteDraft(selected.admin_notes || '');
+    setDropReason('');
+    setTransferTargetId('');
+    setTransferNote('');
     if (selected.bill) {
       setBillItems(selected.bill.items.length > 0 ? selected.bill.items : [{ label: '', amount: 0 }]);
       setBillDiscount(selected.bill.discount_amount || 0);
@@ -278,7 +361,7 @@ export const AdminPage: React.FC = () => {
     } else {
       setBillItems([
         { label: 'Components & Materials', amount: 0 },
-        { label: 'Build, Coding & Testing', amount: 0 },
+        { label: 'Build, Coding & Testing', amount: 500 },
       ]);
       setBillDiscount(0);
       setBillPaid(0);
@@ -287,6 +370,17 @@ export const AdminPage: React.FC = () => {
       setBillNote('');
     }
   }, [selected]);
+
+  const canModifySelected = Boolean(
+    selected &&
+      (isMainAdmin ||
+        (selected.pool_status === 'claimed' &&
+          Number(selected.assigned_admin_id) === Number(currentUser?.id)))
+  );
+
+  const isIncomingTransferForMe = Boolean(
+    selected && Number(selected.transfer_to_admin_id) === Number(currentUser?.id)
+  );
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,18 +398,22 @@ export const AdminPage: React.FC = () => {
         setLoginError(data?.error || 'Login failed.');
         return;
       }
-      setAuthenticated(true);
+      // Save Bearer token so login works reliably even when browsers block third-party cookies!
+      if (data.token) setStoredToken(data.token);
       setCurrentUser(data.user);
+      setAuthenticated(true);
+      setPoolView(data.user?.role === 'main' ? 'all_master' : 'available');
       setPassword('');
     } catch {
-      setLoginError('Unable to reach backend API server.');
+      setLoginError('Unable to reach backend API server. Wait ~30s if Render is waking up and retry.');
     } finally {
       setLoggingIn(false);
     }
   };
 
   const handleLogout = async () => {
-    await fetch(apiUrl('/api/admin/logout'), { method: 'POST', credentials: 'include' });
+    await authFetch('/api/admin/logout', { method: 'POST' }).catch(() => {});
+    setStoredToken('');
     setAuthenticated(false);
     setCurrentUser(null);
     setEnquiries([]);
@@ -323,14 +421,133 @@ export const AdminPage: React.FC = () => {
     setTab('projects');
   };
 
+  const handleAcceptProject = async (proj: EnquiryRecord) => {
+    setActionBusy(true);
+    try {
+      const res = await authFetch(`/api/admin/enquiries/${proj.id}/accept`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data?.error || 'Could not accept project.', 'err');
+        return;
+      }
+      notify(`Accepted ${proj.reference_id}! Moved to My Projects.`);
+      setPoolView('mine');
+      setSelectedId(proj.id);
+      await fetchEnquiries('mine', filterStatus);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleDropProject = async () => {
+    if (!selected) return;
+    if (!window.confirm(`Drop ${selected.reference_id} into Dropped Down so another admin can take it?`)) return;
+    setActionBusy(true);
+    try {
+      const res = await authFetch(`/api/admin/enquiries/${selected.id}/drop`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: dropReason }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data?.error || 'Could not drop project.', 'err');
+        return;
+      }
+      notify(`Moved ${selected.reference_id} to Dropped Down pool.`);
+      setSelectedId(null);
+      await fetchEnquiries(poolView, filterStatus);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleTransferProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected || !transferTargetId) return;
+    setActionBusy(true);
+    try {
+      const res = await authFetch(`/api/admin/enquiries/${selected.id}/transfer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetAdminId: Number(transferTargetId),
+          note: transferNote,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data?.error || 'Could not send transfer.', 'err');
+        return;
+      }
+      setTransferTargetId('');
+      setTransferNote('');
+      notify('Transfer request sent! Waiting for the other admin to accept.');
+      await fetchEnquiries(poolView, filterStatus);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleAcceptTransfer = async (proj: EnquiryRecord) => {
+    setActionBusy(true);
+    try {
+      const res = await authFetch(`/api/admin/enquiries/${proj.id}/accept-transfer`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data?.error || 'Could not accept transfer.', 'err');
+        return;
+      }
+      notify(`Transfer accepted! ${proj.reference_id} is now in My Projects.`);
+      setPoolView('mine');
+      setSelectedId(proj.id);
+      await fetchEnquiries('mine', filterStatus);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleDeclineTransfer = async (proj: EnquiryRecord) => {
+    setActionBusy(true);
+    try {
+      const res = await authFetch(`/api/admin/enquiries/${proj.id}/decline-transfer`, { method: 'POST' });
+      if (res.ok) {
+        notify('Transfer request cleared.');
+        await fetchEnquiries(poolView, filterStatus);
+      }
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleDownloadAttachment = async (att: AttachmentRecord) => {
+    try {
+      const res = await authFetch(`/api/admin/files/${att.id}`);
+      if (!res.ok) {
+        notify('Could not download attachment.', 'err');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = att.original_name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      notify('Download failed.', 'err');
+    }
+  };
+
   const handleSaveProject = async () => {
     if (!selected) return;
     setSavingProject(true);
     try {
-      const res = await fetch(apiUrl(`/api/admin/enquiries/${selected.id}`), {
+      const res = await authFetch(`/api/admin/enquiries/${selected.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({
           status: statusDraft,
           progressPercent: progressDraft,
@@ -339,10 +556,13 @@ export const AdminPage: React.FC = () => {
           adminNotes: noteDraft,
         }),
       });
-      if (res.ok) {
-        await fetchEnquiries(filterStatus);
-        notify('Project status & details saved.');
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data?.error || 'Could not save.', 'err');
+        return;
       }
+      await fetchEnquiries(poolView, filterStatus);
+      notify('Project status & details saved.');
     } finally {
       setSavingProject(false);
     }
@@ -353,21 +573,19 @@ export const AdminPage: React.FC = () => {
     if (!selected || !updTitle.trim() || !updMsg.trim()) return;
     setPostingUpd(true);
     try {
-      const res = await fetch(apiUrl(`/api/admin/enquiries/${selected.id}/updates`), {
+      const res = await authFetch(`/api/admin/enquiries/${selected.id}/updates`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          stage: statusDraft,
-          title: updTitle,
-          message: updMsg,
-        }),
+        body: JSON.stringify({ stage: statusDraft, title: updTitle, message: updMsg }),
       });
       if (res.ok) {
         setUpdTitle('');
         setUpdMsg('');
-        await fetchEnquiries(filterStatus);
+        await fetchEnquiries(poolView, filterStatus);
         notify('Public update posted to Project Status.');
+      } else {
+        const d = await res.json();
+        notify(d?.error || 'Could not post update.', 'err');
       }
     } finally {
       setPostingUpd(false);
@@ -376,21 +594,17 @@ export const AdminPage: React.FC = () => {
 
   const handleDeleteUpdate = async (updateId: number) => {
     if (!selected) return;
-    await fetch(apiUrl(`/api/admin/enquiries/${selected.id}/updates/${updateId}`), {
-      method: 'DELETE',
-      credentials: 'include',
-    });
-    await fetchEnquiries(filterStatus);
+    await authFetch(`/api/admin/enquiries/${selected.id}/updates/${updateId}`, { method: 'DELETE' });
+    await fetchEnquiries(poolView, filterStatus);
   };
 
   const handleSaveBill = async () => {
     if (!selected) return;
     setSavingBill(true);
     try {
-      const res = await fetch(apiUrl(`/api/admin/enquiries/${selected.id}/bill`), {
+      const res = await authFetch(`/api/admin/enquiries/${selected.id}/bill`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({
           items: billItems.filter((i) => i.label.trim().length > 0),
           discountAmount: billDiscount,
@@ -401,8 +615,11 @@ export const AdminPage: React.FC = () => {
         }),
       });
       if (res.ok) {
-        await fetchEnquiries(filterStatus);
+        await fetchEnquiries(poolView, filterStatus);
         notify('Bill & payment status updated.');
+      } else {
+        const d = await res.json();
+        notify(d?.error || 'Could not save bill.', 'err');
       }
     } finally {
       setSavingBill(false);
@@ -411,13 +628,10 @@ export const AdminPage: React.FC = () => {
 
   const handleDeleteEnquiry = async (id: number) => {
     if (!window.confirm('Delete this project enquiry, bill, and attachments permanently?')) return;
-    const res = await fetch(apiUrl(`/api/admin/enquiries/${id}`), {
-      method: 'DELETE',
-      credentials: 'include',
-    });
+    const res = await authFetch(`/api/admin/enquiries/${id}`, { method: 'DELETE' });
     if (res.ok) {
       if (selectedId === id) setSelectedId(null);
-      await fetchEnquiries(filterStatus);
+      await fetchEnquiries(poolView, filterStatus);
       notify('Project deleted.');
     }
   };
@@ -427,15 +641,10 @@ export const AdminPage: React.FC = () => {
     setAdminFormError('');
     setCreatingAdmin(true);
     try {
-      const res = await fetch(apiUrl('/api/admin/users'), {
+      const res = await authFetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          username: newUsername,
-          displayName: newDisplayName,
-          password: newPassword,
-        }),
+        body: JSON.stringify({ username: newUsername, displayName: newDisplayName, password: newPassword }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -446,6 +655,7 @@ export const AdminPage: React.FC = () => {
       setNewDisplayName('');
       setNewPassword('');
       await fetchAdmins();
+      await fetchDirectory();
       notify('New admin account created.');
     } finally {
       setCreatingAdmin(false);
@@ -453,29 +663,24 @@ export const AdminPage: React.FC = () => {
   };
 
   const handleToggleAdmin = async (adm: AdminUser) => {
-    const res = await fetch(apiUrl(`/api/admin/users/${adm.id}`), {
+    const res = await authFetch(`/api/admin/users/${adm.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
       body: JSON.stringify({ isActive: !adm.is_active }),
     });
     if (res.ok) {
       await fetchAdmins();
+      await fetchDirectory();
       notify(adm.is_active ? 'Admin disabled.' : 'Admin re-enabled.');
     }
   };
 
   const handleResetPassword = async (adm: AdminUser) => {
     const next = window.prompt(`Enter a new password (min 8 chars) for @${adm.username}:`);
-    if (!next) return;
-    if (next.length < 8) {
-      alert('Password must be at least 8 characters.');
-      return;
-    }
-    const res = await fetch(apiUrl(`/api/admin/users/${adm.id}`), {
+    if (!next || next.length < 8) return;
+    const res = await authFetch(`/api/admin/users/${adm.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
       body: JSON.stringify({ newPassword: next }),
     });
     if (res.ok) notify(`Password reset for @${adm.username}.`);
@@ -483,25 +688,32 @@ export const AdminPage: React.FC = () => {
 
   const handleDeleteAdmin = async (adm: AdminUser) => {
     if (!window.confirm(`Permanently delete admin account @${adm.username}?`)) return;
-    const res = await fetch(apiUrl(`/api/admin/users/${adm.id}`), {
-      method: 'DELETE',
-      credentials: 'include',
-    });
+    const res = await authFetch(`/api/admin/users/${adm.id}`, { method: 'DELETE' });
     const data = await res.json();
     if (!res.ok) {
-      alert(data?.error || 'Could not delete admin.');
+      notify(data?.error || 'Could not delete admin.', 'err');
       return;
     }
     await fetchAdmins();
+    await fetchDirectory();
     notify(`Deleted @${adm.username}.`);
   };
 
   const billSubtotal = billItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
   const billTotal = Math.max(0, billSubtotal - (Number(billDiscount) || 0));
   const billBalance = Math.max(0, billTotal - (Number(billPaid) || 0));
-
   const fieldCls =
     'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-navy-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100';
+
+  const poolTabs: { id: PoolView; label: string; count: number; show: boolean }[] = [
+    { id: 'available', label: 'All Available', count: poolCounts.available, show: true },
+    { id: 'dropped', label: 'Dropped Down', count: poolCounts.dropped, show: true },
+    { id: 'mine', label: 'My Projects', count: poolCounts.mine, show: true },
+    { id: 'transfers', label: 'Transfers', count: poolCounts.transfers, show: true },
+    { id: 'all_master', label: 'All Overview (Main)', count: poolCounts.all_master, show: isMainAdmin },
+  ];
+
+  const otherAdmins = directory.filter((a) => Number(a.id) !== Number(selected?.assigned_admin_id));
 
   if (checking) {
     return (
@@ -520,17 +732,11 @@ export const AdminPage: React.FC = () => {
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 border border-brand-200 text-brand-600 mb-5">
               <Lock className="h-5 w-5" />
             </div>
-            <p className="tech-label text-[10px] font-semibold text-brand-700 mb-1">
-              Restricted Console
-            </p>
-            <h1 className="font-display text-2xl font-extrabold text-navy-900 mb-2">
-              Admin Sign In
-            </h1>
+            <p className="tech-label text-[10px] font-semibold text-brand-700 mb-1">Restricted Console</p>
+            <h1 className="font-display text-2xl font-extrabold text-navy-900 mb-2">Admin Sign In</h1>
             <p className="text-xs text-slate-600 mb-6 leading-relaxed">
-              Authorized ProjectJr administrators only. Sessions are protected by signed{' '}
-              <code className="font-mono">HttpOnly</code> cookies.
+              Authorized ProjectJr administrators only. Uses secure token sessions compatible across all browsers.
             </p>
-
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-navy-900 mb-1.5">Username</label>
@@ -585,24 +791,22 @@ export const AdminPage: React.FC = () => {
                 </span>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase border ${
-                    isMainAdmin
-                      ? 'bg-brand-600 text-white border-brand-600'
-                      : 'bg-slate-100 text-slate-700 border-slate-200'
+                    isMainAdmin ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
-                  {isMainAdmin ? 'Main Admin' : 'Admin'}
+                  {isMainAdmin ? 'Main Admin' : 'Sub Admin'}
                 </span>
               </div>
               <h1 className="font-display text-3xl font-extrabold text-navy-900">
                 Welcome, {currentUser?.displayName || currentUser?.username}
               </h1>
             </div>
-
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
-                  fetchEnquiries(filterStatus);
+                  fetchEnquiries(poolView, filterStatus);
+                  fetchDirectory();
                   if (tab === 'billing') fetchBilling();
                   if (tab === 'admins' && isMainAdmin) fetchAdmins();
                   if (tab === 'activity') fetchActivity();
@@ -624,15 +828,19 @@ export const AdminPage: React.FC = () => {
           </div>
 
           {toast && (
-            <div className="mb-5 rounded-2xl bg-emerald-600 text-white px-5 py-3 text-sm font-semibold shadow-lg">
+            <div
+              className={`mb-5 rounded-2xl px-5 py-3 text-sm font-semibold text-white shadow-lg ${
+                toastTone === 'err' ? 'bg-rose-600' : 'bg-emerald-600'
+              }`}
+            >
               {toast}
             </div>
           )}
 
-          {/* Tab Navigation */}
-          <div className="flex flex-wrap gap-2 mb-7">
+          {/* Top Nav Tabs */}
+          <div className="flex flex-wrap gap-2 mb-6">
             {[
-              { id: 'projects', label: 'Projects & Status', icon: FolderKanban, show: true },
+              { id: 'projects', label: 'Projects & Pool', icon: FolderKanban, show: true },
               { id: 'billing', label: 'Bills & Payments', icon: Receipt, show: true },
               { id: 'admins', label: 'Manage Admins', icon: Users, show: isMainAdmin },
               { id: 'activity', label: 'Activity Log', icon: Activity, show: true },
@@ -655,44 +863,60 @@ export const AdminPage: React.FC = () => {
               ))}
           </div>
 
-          {/* ================= TAB 1: PROJECTS & STATUS ================= */}
+          {/* ================= TAB 1: PROJECTS & POOL ================= */}
           {tab === 'projects' && (
             <div>
-              {/* Quick Counts */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
-                {[
-                  ['Total', counts.total || 0],
-                  ['Received', counts.submitted || 0],
-                  ['Approved', counts.approved || 0],
-                  ['Building', counts.in_progress || 0],
-                  ['Delivered', counts.delivered || 0],
-                  ['SMTP', mailerConfigured ? 'ON' : 'LOG'],
-                ].map(([label, val]) => (
-                  <div key={String(label)} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <p className="tech-label text-[10px] text-slate-500">{label}</p>
-                    <p className="font-display text-2xl font-extrabold text-navy-900 mt-0.5">{val}</p>
-                  </div>
-                ))}
+              {/* Pool View Switcher: All Available | Dropped Down | My Projects | Transfers | Main Overview */}
+              <div className="flex flex-wrap items-center gap-2 mb-4 p-2 rounded-2xl bg-white border border-slate-200 shadow-sm">
+                {poolTabs
+                  .filter((p) => p.show)
+                  .map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setPoolView(p.id);
+                        setSelectedId(null);
+                      }}
+                      className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+                        poolView === p.id
+                          ? 'bg-navy-900 text-white'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-navy-900'
+                      }`}
+                    >
+                      <span>{p.label}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-mono ${
+                          poolView === p.id ? 'bg-white/20 text-white' : 'bg-brand-50 text-brand-700'
+                        }`}
+                      >
+                        {p.count}
+                      </span>
+                    </button>
+                  ))}
+                <span className="ml-auto hidden lg:inline pr-3 text-[11px] font-mono text-slate-400">
+                  SMTP: {mailerConfigured ? 'ON' : 'LOG'}
+                </span>
               </div>
 
-              {/* Filter Chips */}
-              <div className="flex flex-wrap gap-2 mb-6">
+              {/* Stage Chips */}
+              <div className="flex flex-wrap gap-1.5 mb-5">
                 <button
                   type="button"
                   onClick={() => setFilterStatus('')}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-mono font-semibold border ${
-                    filterStatus === '' ? 'bg-navy-900 text-white border-navy-900' : 'bg-white text-slate-600 border-slate-200'
+                  className={`rounded-full px-3 py-1 text-[11px] font-mono font-semibold border ${
+                    filterStatus === '' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-600 border-slate-200'
                   }`}
                 >
-                  all
+                  all stages
                 </button>
                 {ALL_STAGES.map((st) => (
                   <button
                     key={st.key}
                     type="button"
                     onClick={() => setFilterStatus(st.key)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-mono font-semibold border ${
-                      filterStatus === st.key ? 'bg-navy-900 text-white border-navy-900' : 'bg-white text-slate-600 border-slate-200'
+                    className={`rounded-full px-3 py-1 text-[11px] font-mono font-semibold border ${
+                      filterStatus === st.key ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-600 border-slate-200'
                     }`}
                   >
                     {st.shortLabel}
@@ -701,8 +925,18 @@ export const AdminPage: React.FC = () => {
               </div>
 
               {enquiries.length === 0 ? (
-                <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center text-slate-600">
-                  No projects match this filter yet.
+                <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center">
+                  <Inbox className="h-8 w-8 text-slate-300 mx-auto mb-2" />
+                  <p className="text-sm font-semibold text-navy-900">No projects in this list right now.</p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {poolView === 'available'
+                      ? 'New enquiries will appear here for admins to accept.'
+                      : poolView === 'dropped'
+                        ? 'Dropped projects from other admins will appear here.'
+                        : poolView === 'transfers'
+                          ? 'Incoming transfer requests addressed to you appear here.'
+                          : 'Accept a project from "All Available" to start working on it.'}
+                  </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -723,19 +957,33 @@ export const AdminPage: React.FC = () => {
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2 mb-1">
-                            <span className="font-mono text-[11px] font-bold text-brand-700">
-                              {item.reference_id}
-                            </span>
+                            <span className="font-mono text-[11px] font-bold text-brand-700">{item.reference_id}</span>
                             <span className={`rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold ${meta.badgeClass}`}>
                               {meta.shortLabel}
                             </span>
                           </div>
                           <p className="text-sm font-bold text-navy-900 truncate">{item.project_title}</p>
-                          <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mt-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-500 mt-1.5">
                             <span className="truncate">{item.full_name}</span>
-                            <span className="font-mono font-semibold text-brand-700">
-                              {item.progress_percent}%
-                            </span>
+                            <span className="font-mono font-semibold text-brand-700">{item.progress_percent}%</span>
+                          </div>
+                          {/* Assignment / Transfer / Dropped Badges */}
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {item.pool_status === 'claimed' && (
+                              <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                Taken by: {item.assigned_admin_name || item.assigned_admin_username}
+                              </span>
+                            )}
+                            {item.pool_status === 'dropped' && (
+                              <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                Dropped by @{item.dropped_by_username || 'admin'}
+                              </span>
+                            )}
+                            {item.transfer_to_username && (
+                              <span className="rounded-full bg-sky-50 border border-sky-200 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                                Transfer → @{item.transfer_to_username}
+                              </span>
+                            )}
                           </div>
                         </button>
                       );
@@ -745,35 +993,97 @@ export const AdminPage: React.FC = () => {
                   {/* Right Detail Panel */}
                   {selected && (
                     <div className="lg:col-span-8 space-y-6">
-                      {/* Header & Client Info */}
+                      {/* Action Banner for Unclaimed / Dropped / Incoming Transfer */}
+                      {(selected.pool_status === 'available' || selected.pool_status === 'dropped') && (
+                        <div className="rounded-3xl border-2 border-brand-200 bg-brand-50 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div>
+                            <p className="tech-label text-[10px] font-bold text-brand-700 mb-1">
+                              {selected.pool_status === 'dropped' ? 'Dropped Project Available' : 'New Project Available'}
+                            </p>
+                            <p className="text-sm font-bold text-navy-900">
+                              {selected.pool_status === 'dropped'
+                                ? `Dropped by @${selected.dropped_by_username}${selected.dropped_reason ? ` — "${selected.dropped_reason}"` : ''}`
+                                : 'Review the brief below and accept it to move it into your private My Projects list.'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => handleAcceptProject(selected)}
+                            className="shrink-0 inline-flex items-center justify-center gap-2 rounded-full bg-brand-600 px-6 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                            Accept Project
+                          </button>
+                        </div>
+                      )}
+
+                      {isIncomingTransferForMe && (
+                        <div className="rounded-3xl border-2 border-sky-300 bg-sky-50 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div>
+                            <p className="tech-label text-[10px] font-bold text-sky-700 mb-1">Incoming Project Transfer</p>
+                            <p className="text-sm font-bold text-navy-900">
+                              @{selected.assigned_admin_username} wants to transfer this project to you.
+                            </p>
+                            {selected.transfer_note && (
+                              <p className="text-xs text-slate-700 mt-1">Note: &ldquo;{selected.transfer_note}&rdquo;</p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={() => handleAcceptTransfer(selected)}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-brand-700"
+                            >
+                              <CheckCircle2 className="h-4 w-4" /> Accept
+                            </button>
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={() => handleDeclineTransfer(selected)}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:border-rose-300 hover:text-rose-600"
+                            >
+                              <XCircle className="h-4 w-4" /> Decline
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Header & Client Brief */}
                       <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft space-y-5">
                         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
                           <div>
                             <div className="flex flex-wrap items-center gap-2 mb-1">
-                              <span className="font-mono text-xs font-bold text-brand-700">
-                                {selected.reference_id}
-                              </span>
+                              <span className="font-mono text-xs font-bold text-brand-700">{selected.reference_id}</span>
+                              {selected.pool_status === 'claimed' && (
+                                <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                                  Assigned to: {selected.assigned_admin_name} (@{selected.assigned_admin_username})
+                                </span>
+                              )}
                               <a
                                 href={`/project-status?id=${encodeURIComponent(selected.reference_id)}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-brand-700"
                               >
-                                View Public Status <ExternalLink className="h-3 w-3" />
+                                Public Status <ExternalLink className="h-3 w-3" />
                               </a>
                             </div>
                             <h2 className="font-display text-2xl font-extrabold text-navy-900">
                               {selected.project_title}
                             </h2>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEnquiry(selected.id)}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:border-rose-300 hover:text-rose-600"
-                            title="Delete project"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          {canModifySelected && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteEnquiry(selected.id)}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:border-rose-300 hover:text-rose-600"
+                              title="Delete project"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
@@ -800,286 +1110,329 @@ export const AdminPage: React.FC = () => {
                           </p>
                         </div>
 
-                        {/* Stage, Progress & Delivery Controls */}
-                        <div className="border-t border-slate-100 pt-5 space-y-4">
-                          <h3 className="font-display text-lg font-bold text-navy-900">
-                            Approval & Build Stage Control
-                          </h3>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                            <div>
-                              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                                Current Stage
-                              </label>
-                              <select
-                                value={statusDraft}
-                                onChange={(e) => {
-                                  const next = e.target.value;
-                                  setStatusDraft(next);
-                                  setProgressDraft(getStageMeta(next).defaultProgress);
-                                }}
-                                className={fieldCls}
-                              >
-                                {ALL_STAGES.map((st) => (
-                                  <option key={st.key} value={st.key}>
-                                    {st.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <div>
-                              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                                Progress ({progressDraft}%)
-                              </label>
-                              <input
-                                type="range"
-                                min={0}
-                                max={100}
-                                step={5}
-                                value={progressDraft}
-                                onChange={(e) => setProgressDraft(Number(e.target.value))}
-                                className="w-full accent-brand-600 mt-2.5"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                                Est. Delivery Date
-                              </label>
-                              <input
-                                type="date"
-                                value={estDeliveryDraft}
-                                onChange={(e) => setEstDeliveryDraft(e.target.value)}
-                                className={fieldCls}
-                              />
-                            </div>
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-600 mb-1">
-                              Public Summary (shown to client on Project Status page)
-                            </label>
-                            <input
-                              type="text"
-                              value={publicSummaryDraft}
-                              onChange={(e) => setPublicSummaryDraft(e.target.value)}
-                              placeholder="e.g. Approved! Ordering ESP32 and DHT22 sensors."
-                              className={fieldCls}
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-600 mb-1">
-                              Internal Private Notes (admin only — hidden from client)
-                            </label>
-                            <textarea
-                              rows={2}
-                              value={noteDraft}
-                              onChange={(e) => setNoteDraft(e.target.value)}
-                              placeholder="Cost breakdown notes, vendor links, follow-up reminders..."
-                              className={fieldCls}
-                            />
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={savingProject}
-                            onClick={handleSaveProject}
-                            className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-6 py-2.5 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 disabled:opacity-60"
-                          >
-                            {savingProject && <Loader2 className="h-4 w-4 animate-spin" />}
-                            Save Stage & Details
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Public Progress Updates Card */}
-                      <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft space-y-4">
-                        <h3 className="font-display text-lg font-bold text-navy-900">
-                          Post Public Progress Update
-                        </h3>
-                        <form onSubmit={handlePostUpdate} className="space-y-3">
-                          <input
-                            type="text"
-                            value={updTitle}
-                            onChange={(e) => setUpdTitle(e.target.value)}
-                            placeholder="Update title (e.g. Components Ordered / Circuit Tested)"
-                            className={fieldCls}
-                            required
-                          />
-                          <textarea
-                            rows={2}
-                            value={updMsg}
-                            onChange={(e) => setUpdMsg(e.target.value)}
-                            placeholder="Short message shown on the customer's Project Status timeline..."
-                            className={fieldCls}
-                            required
-                          />
-                          <button
-                            type="submit"
-                            disabled={postingUpd}
-                            className="inline-flex items-center gap-2 rounded-full bg-navy-900 px-5 py-2 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-60"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            Post Update
-                          </button>
-                        </form>
-
-                        {selected.updates.length > 0 && (
-                          <div className="space-y-2 pt-2">
-                            {selected.updates.map((u) => (
-                              <div key={u.id} className="flex items-start justify-between gap-3 rounded-xl bg-skywash-50 border border-slate-100 px-4 py-3 text-xs">
-                                <div>
-                                  <p className="font-bold text-navy-900">
-                                    {u.title}{' '}
-                                    <span className="font-mono font-normal text-slate-400">
-                                      · {new Date(u.created_at).toLocaleString()}
-                                    </span>
-                                  </p>
-                                  <p className="text-slate-600 mt-0.5">{u.message}</p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteUpdate(u.id)}
-                                  className="text-slate-400 hover:text-rose-600 shrink-0"
-                                  title="Delete update"
+                        {/* Stage / Progress / Notes Controls (Owner or Main Admin only) */}
+                        {canModifySelected && (
+                          <div className="border-t border-slate-100 pt-5 space-y-4">
+                            <h3 className="font-display text-lg font-bold text-navy-900">
+                              Approval & Build Stage Control
+                            </h3>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-600 mb-1">Current Stage</label>
+                                <select
+                                  value={statusDraft}
+                                  onChange={(e) => {
+                                    const next = e.target.value;
+                                    setStatusDraft(next);
+                                    setProgressDraft(getStageMeta(next).defaultProgress);
+                                  }}
+                                  className={fieldCls}
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                                  {ALL_STAGES.map((st) => (
+                                    <option key={st.key} value={st.key}>{st.label}</option>
+                                  ))}
+                                </select>
                               </div>
-                            ))}
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                                  Progress ({progressDraft}%)
+                                </label>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  step={5}
+                                  value={progressDraft}
+                                  onChange={(e) => setProgressDraft(Number(e.target.value))}
+                                  className="w-full accent-brand-600 mt-2.5"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-semibold text-slate-600 mb-1">Est. Delivery Date</label>
+                                <input
+                                  type="date"
+                                  value={estDeliveryDraft}
+                                  onChange={(e) => setEstDeliveryDraft(e.target.value)}
+                                  className={fieldCls}
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                                Public Summary (visible to client)
+                              </label>
+                              <input
+                                type="text"
+                                value={publicSummaryDraft}
+                                onChange={(e) => setPublicSummaryDraft(e.target.value)}
+                                placeholder="e.g. Approved! Ordering ESP32 and DHT22 sensors."
+                                className={fieldCls}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                                Internal Private Notes (admin only)
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={noteDraft}
+                                onChange={(e) => setNoteDraft(e.target.value)}
+                                className={fieldCls}
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={savingProject}
+                              onClick={handleSaveProject}
+                              className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-6 py-2.5 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 disabled:opacity-60"
+                            >
+                              {savingProject && <Loader2 className="h-4 w-4 animate-spin" />}
+                              Save Stage & Details
+                            </button>
                           </div>
                         )}
                       </div>
 
-                      {/* Itemized Bill & Payment Editor */}
-                      <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft space-y-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-display text-lg font-bold text-navy-900 flex items-center gap-2">
-                            <Receipt className="h-5 w-5 text-brand-600" />
-                            Bill & Invoice Editor
+                      {/* Drop Down & Transfer Controls (when project is claimed by me or Main Admin) */}
+                      {canModifySelected && selected.pool_status === 'claimed' && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                          {/* Transfer to another admin */}
+                          <form
+                            onSubmit={handleTransferProject}
+                            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-soft space-y-3"
+                          >
+                            <h3 className="font-display text-base font-bold text-navy-900 flex items-center gap-2">
+                              <ArrowRightLeft className="h-4 w-4 text-brand-600" />
+                              Transfer to Another Admin
+                            </h3>
+                            {selected.transfer_to_username ? (
+                              <div className="rounded-xl bg-sky-50 border border-sky-200 p-3 text-xs text-sky-900">
+                                Pending transfer to <strong>@{selected.transfer_to_username}</strong>.
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeclineTransfer(selected)}
+                                  className="block mt-2 font-bold text-rose-600 hover:underline"
+                                >
+                                  Cancel Transfer Request
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <select
+                                  value={transferTargetId}
+                                  onChange={(e) => setTransferTargetId(e.target.value)}
+                                  className={fieldCls}
+                                  required
+                                >
+                                  <option value="">Select another admin...</option>
+                                  {otherAdmins.map((a) => (
+                                    <option key={a.id} value={a.id}>
+                                      {a.display_name} (@{a.username}) {a.role === 'main' ? '· Main' : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="text"
+                                  value={transferNote}
+                                  onChange={(e) => setTransferNote(e.target.value)}
+                                  placeholder="Optional handoff note..."
+                                  className={fieldCls}
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={actionBusy || !transferTargetId}
+                                  className="inline-flex items-center gap-2 rounded-full bg-navy-900 px-5 py-2 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-50"
+                                >
+                                  Send Transfer Request
+                                </button>
+                              </>
+                            )}
+                          </form>
+
+                          {/* Drop Down to shared pool */}
+                          <div className="rounded-3xl border border-amber-200 bg-amber-50/60 p-6 space-y-3">
+                            <h3 className="font-display text-base font-bold text-amber-950 flex items-center gap-2">
+                              <ArrowDownCircle className="h-4 w-4 text-amber-700" />
+                              Drop Down Project
+                            </h3>
+                            <p className="text-xs text-amber-900/80">
+                              Can&apos;t continue right now? Drop it into the shared <strong>Dropped Down</strong> list so another admin can accept it.
+                            </p>
+                            <input
+                              type="text"
+                              value={dropReason}
+                              onChange={(e) => setDropReason(e.target.value)}
+                              placeholder="Reason (optional, e.g. exam week)"
+                              className={fieldCls}
+                            />
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={handleDropProject}
+                              className="inline-flex items-center gap-2 rounded-full border border-amber-400 bg-white px-5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                            >
+                              Drop to Shared List
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Public Progress Updates (only modifiable by owner / Main Admin) */}
+                      {canModifySelected && (
+                        <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft space-y-4">
+                          <h3 className="font-display text-lg font-bold text-navy-900">
+                            Post Public Progress Update
                           </h3>
-                          {selected.bill && (
-                            <span className="font-mono text-xs font-bold text-brand-700 bg-brand-50 px-3 py-1 rounded-full">
-                              {selected.bill.invoice_number}
-                            </span>
+                          <form onSubmit={handlePostUpdate} className="space-y-3">
+                            <input
+                              type="text"
+                              value={updTitle}
+                              onChange={(e) => setUpdTitle(e.target.value)}
+                              placeholder="Update title (e.g. Components Ordered / Circuit Tested)"
+                              className={fieldCls}
+                              required
+                            />
+                            <textarea
+                              rows={2}
+                              value={updMsg}
+                              onChange={(e) => setUpdMsg(e.target.value)}
+                              placeholder="Short message shown on the customer's Project Status timeline..."
+                              className={fieldCls}
+                              required
+                            />
+                            <button
+                              type="submit"
+                              disabled={postingUpd}
+                              className="inline-flex items-center gap-2 rounded-full bg-navy-900 px-5 py-2 text-xs font-bold text-white hover:bg-brand-700"
+                            >
+                              <Plus className="h-3.5 w-3.5" /> Post Update
+                            </button>
+                          </form>
+                          {selected.updates.length > 0 && (
+                            <div className="space-y-2 pt-2">
+                              {selected.updates.map((u) => (
+                                <div key={u.id} className="flex items-start justify-between gap-3 rounded-xl bg-skywash-50 border border-slate-100 px-4 py-3 text-xs">
+                                  <div>
+                                    <p className="font-bold text-navy-900">
+                                      {u.title}{' '}
+                                      <span className="font-mono font-normal text-slate-400">
+                                        · {u.author_name} · {new Date(u.created_at).toLocaleString()}
+                                      </span>
+                                    </p>
+                                    <p className="text-slate-600 mt-0.5">{u.message}</p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteUpdate(u.id)}
+                                    className="text-slate-400 hover:text-rose-600 shrink-0"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
                           )}
                         </div>
+                      )}
 
-                        <div className="space-y-2.5">
-                          {billItems.map((item, idx) => (
-                            <div key={idx} className="flex items-center gap-2">
-                              <input
-                                type="text"
-                                placeholder="Item description (e.g. Arduino Uno + Sensors)"
-                                value={item.label}
-                                onChange={(e) => {
-                                  const next = [...billItems];
-                                  next[idx] = { ...next[idx], label: e.target.value };
-                                  setBillItems(next);
-                                }}
-                                className={fieldCls}
-                              />
-                              <input
-                                type="number"
-                                min={0}
-                                placeholder="₹"
-                                value={item.amount}
-                                onChange={(e) => {
-                                  const next = [...billItems];
-                                  next[idx] = { ...next[idx], amount: Number(e.target.value) || 0 };
-                                  setBillItems(next);
-                                }}
-                                className="w-28 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-mono text-navy-900 focus:border-brand-500 focus:outline-none"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setBillItems(billItems.filter((_, i) => i !== idx))}
-                                className="p-2 text-slate-400 hover:text-rose-600"
-                                aria-label="Remove bill item"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </div>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={() => setBillItems([...billItems, { label: '', amount: 0 }])}
-                            className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-600 hover:text-brand-700"
-                          >
-                            <Plus className="h-3.5 w-3.5" /> Add Line Item
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Discount (₹)</label>
-                            <input
-                              type="number"
-                              min={0}
-                              value={billDiscount}
-                              onChange={(e) => setBillDiscount(Number(e.target.value) || 0)}
-                              className={fieldCls}
-                            />
+                      {/* Bill Editor */}
+                      {canModifySelected && (
+                        <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft space-y-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="font-display text-lg font-bold text-navy-900 flex items-center gap-2">
+                              <Receipt className="h-5 w-5 text-brand-600" /> Bill & Invoice Editor
+                            </h3>
+                            {selected.bill && (
+                              <span className="font-mono text-xs font-bold text-brand-700 bg-brand-50 px-3 py-1 rounded-full">
+                                {selected.bill.invoice_number}
+                              </span>
+                            )}
                           </div>
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Amount Paid (₹)</label>
-                            <input
-                              type="number"
-                              min={0}
-                              value={billPaid}
-                              onChange={(e) => setBillPaid(Number(e.target.value) || 0)}
-                              className={fieldCls}
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Payment Status</label>
-                            <select
-                              value={billPayStatus}
-                              onChange={(e) => setBillPayStatus(e.target.value as 'unpaid' | 'partial' | 'paid')}
-                              className={fieldCls}
+                          <div className="space-y-2.5">
+                            {billItems.map((item, idx) => (
+                              <div key={idx} className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Item (e.g. Arduino Uno + Sensors)"
+                                  value={item.label}
+                                  onChange={(e) => {
+                                    const next = [...billItems];
+                                    next[idx] = { ...next[idx], label: e.target.value };
+                                    setBillItems(next);
+                                  }}
+                                  className={fieldCls}
+                                />
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={item.amount}
+                                  onChange={(e) => {
+                                    const next = [...billItems];
+                                    next[idx] = { ...next[idx], amount: Number(e.target.value) || 0 };
+                                    setBillItems(next);
+                                  }}
+                                  className="w-28 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-mono"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setBillItems(billItems.filter((_, i) => i !== idx))}
+                                  className="p-2 text-slate-400 hover:text-rose-600"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => setBillItems([...billItems, { label: '', amount: 0 }])}
+                              className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-600 hover:text-brand-700"
                             >
-                              <option value="unpaid">Unpaid</option>
-                              <option value="partial">Partial</option>
-                              <option value="paid">Paid</option>
-                            </select>
+                              <Plus className="h-3.5 w-3.5" /> Add Line Item
+                            </button>
                           </div>
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-500 mb-1">Due Date</label>
-                            <input
-                              type="date"
-                              value={billDue}
-                              onChange={(e) => setBillDue(e.target.value)}
-                              className={fieldCls}
-                            />
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Discount (₹)</label>
+                              <input type="number" min={0} value={billDiscount} onChange={(e) => setBillDiscount(Number(e.target.value) || 0)} className={fieldCls} />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Paid (₹)</label>
+                              <input type="number" min={0} value={billPaid} onChange={(e) => setBillPaid(Number(e.target.value) || 0)} className={fieldCls} />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Status</label>
+                              <select value={billPayStatus} onChange={(e) => setBillPayStatus(e.target.value as 'unpaid' | 'partial' | 'paid')} className={fieldCls}>
+                                <option value="unpaid">Unpaid</option>
+                                <option value="partial">Partial</option>
+                                <option value="paid">Paid</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-500 mb-1">Due Date</label>
+                              <input type="date" value={billDue} onChange={(e) => setBillDue(e.target.value)} className={fieldCls} />
+                            </div>
+                          </div>
+                          <input type="text" value={billNote} onChange={(e) => setBillNote(e.target.value)} placeholder="Payment note (e.g. 50% advance via UPI)" className={fieldCls} />
+                          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-skywash-50 border border-brand-100 px-4 py-3 text-sm">
+                            <div className="flex flex-wrap gap-5 font-mono">
+                              <span className="text-slate-600">Total: <strong className="text-navy-900">{formatINR(billTotal)}</strong></span>
+                              <span className="text-emerald-700">Paid: <strong>{formatINR(billPaid)}</strong></span>
+                              <span className="text-rose-700">Due: <strong>{formatINR(billBalance)}</strong></span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={savingBill}
+                              onClick={handleSaveBill}
+                              className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2 text-xs font-bold text-white hover:bg-brand-700"
+                            >
+                              {savingBill && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              Save Bill
+                            </button>
                           </div>
                         </div>
+                      )}
 
-                        <input
-                          type="text"
-                          value={billNote}
-                          onChange={(e) => setBillNote(e.target.value)}
-                          placeholder="Payment note (e.g. 50% advance via UPI, balance on delivery)"
-                          className={fieldCls}
-                        />
-
-                        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-skywash-50 border border-brand-100 px-4 py-3 text-sm">
-                          <div className="flex flex-wrap gap-5 font-mono">
-                            <span className="text-slate-600">Total: <strong className="text-navy-900">{formatINR(billTotal)}</strong></span>
-                            <span className="text-emerald-700">Paid: <strong>{formatINR(billPaid)}</strong></span>
-                            <span className="text-rose-700">Due: <strong>{formatINR(billBalance)}</strong></span>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={savingBill}
-                            onClick={handleSaveBill}
-                            className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-5 py-2 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-60"
-                          >
-                            {savingBill && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                            Save Bill
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Attachments & Email Logs */}
+                      {/* Attachments (authenticated blob download!) & Email Log */}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-soft">
                           <p className="tech-label text-[10px] font-semibold text-slate-500 mb-3">
@@ -1090,19 +1443,19 @@ export const AdminPage: React.FC = () => {
                           ) : (
                             <div className="flex flex-wrap gap-2">
                               {selected.attachments.map((att) => (
-                                <a
+                                <button
                                   key={att.id}
-                                  href={apiUrl(`/api/admin/files/${att.id}`)}
+                                  type="button"
+                                  onClick={() => handleDownloadAttachment(att)}
                                   className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100"
                                 >
                                   <Download className="h-3.5 w-3.5" />
                                   {att.original_name}
-                                </a>
+                                </button>
                               ))}
                             </div>
                           )}
                         </div>
-
                         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-soft">
                           <p className="tech-label text-[10px] font-semibold text-slate-500 mb-3 flex items-center gap-1.5">
                             <Mail className="h-3.5 w-3.5" /> Email Log ({selected.emailLogs.length})
@@ -1124,7 +1477,7 @@ export const AdminPage: React.FC = () => {
             </div>
           )}
 
-          {/* ================= TAB 2: BILLING OVERVIEW ================= */}
+          {/* ================= TAB 2: BILLING ================= */}
           {tab === 'billing' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1141,7 +1494,6 @@ export const AdminPage: React.FC = () => {
                   <p className="font-display text-3xl font-extrabold text-rose-800 mt-1">{formatINR(billTotals.pending)}</p>
                 </div>
               </div>
-
               <div className="rounded-3xl border border-slate-200 bg-white shadow-soft overflow-x-auto">
                 <table className="w-full text-left text-sm min-w-[680px]">
                   <thead className="border-b border-slate-100 bg-skywash-50 text-xs font-mono uppercase text-slate-500">
@@ -1175,11 +1527,7 @@ export const AdminPage: React.FC = () => {
                       </tr>
                     ))}
                     {allBills.length === 0 && (
-                      <tr>
-                        <td colSpan={7} className="px-5 py-10 text-center text-slate-500">
-                          No bills generated yet. Open any project in the Projects tab to create a bill.
-                        </td>
-                      </tr>
+                      <tr><td colSpan={7} className="px-5 py-10 text-center text-slate-500">No bills yet.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -1187,120 +1535,62 @@ export const AdminPage: React.FC = () => {
             </div>
           )}
 
-          {/* ================= TAB 3: MANAGE ADMINS (MAIN ADMIN ONLY) ================= */}
+          {/* ================= TAB 3: MANAGE ADMINS (MAIN ONLY) ================= */}
           {tab === 'admins' && isMainAdmin && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft">
                 <h2 className="font-display text-xl font-bold text-navy-900 mb-2 flex items-center gap-2">
-                  <UserPlus className="h-5 w-5 text-brand-600" />
-                  Create New Admin
+                  <UserPlus className="h-5 w-5 text-brand-600" /> Create Sub-Admin
                 </h2>
                 <p className="text-xs text-slate-600 mb-5 leading-relaxed">
-                  New admins can manage all projects, status updates, and bills — but they{' '}
-                  <strong>cannot</strong> create or delete admin accounts.
+                  Sub-admins can accept unclaimed or dropped projects, manage their own projects &amp; bills, drop or transfer projects — but cannot view other sub-admins&apos; projects or manage admin accounts.
                 </p>
                 <form onSubmit={handleCreateAdmin} className="space-y-4">
                   <div>
                     <label className="block text-xs font-semibold text-navy-900 mb-1">Display Name</label>
-                    <input
-                      type="text"
-                      value={newDisplayName}
-                      onChange={(e) => setNewDisplayName(e.target.value)}
-                      placeholder="e.g. Rahul (Hardware)"
-                      className={fieldCls}
-                      required
-                    />
+                    <input type="text" value={newDisplayName} onChange={(e) => setNewDisplayName(e.target.value)} placeholder="e.g. Rahul" className={fieldCls} required />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-navy-900 mb-1">Username</label>
-                    <input
-                      type="text"
-                      value={newUsername}
-                      onChange={(e) => setNewUsername(e.target.value.toLowerCase())}
-                      placeholder="e.g. rahul_pj"
-                      className={`${fieldCls} font-mono`}
-                      required
-                    />
+                    <input type="text" value={newUsername} onChange={(e) => setNewUsername(e.target.value.toLowerCase())} placeholder="e.g. rahul_pj" className={`${fieldCls} font-mono`} required />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-navy-900 mb-1">Password (min 8 chars)</label>
-                    <input
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      className={fieldCls}
-                      minLength={8}
-                      required
-                    />
+                    <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className={fieldCls} minLength={8} required />
                   </div>
                   {adminFormError && <p className="text-xs font-medium text-rose-600">{adminFormError}</p>}
-                  <button
-                    type="submit"
-                    disabled={creatingAdmin}
-                    className="w-full rounded-full bg-brand-600 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 disabled:opacity-60"
-                  >
-                    {creatingAdmin ? 'Creating...' : 'Create Admin Login'}
+                  <button type="submit" disabled={creatingAdmin} className="w-full rounded-full bg-brand-600 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700">
+                    {creatingAdmin ? 'Creating...' : 'Create Sub-Admin Login'}
                   </button>
                 </form>
               </div>
-
               <div className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft">
-                <h2 className="font-display text-xl font-bold text-navy-900 mb-4">
-                  Existing Admins ({adminList.length})
-                </h2>
+                <h2 className="font-display text-xl font-bold text-navy-900 mb-4">Existing Admins ({adminList.length})</h2>
                 <div className="space-y-3">
                   {adminList.map((adm) => (
-                    <div
-                      key={adm.id}
-                      className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-skywash-50 p-4"
-                    >
+                    <div key={adm.id} className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-skywash-50 p-4">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-navy-900">{adm.display_name}</span>
                           <span className="font-mono text-xs text-slate-500">@{adm.username}</span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${
-                              adm.role === 'main'
-                                ? 'bg-brand-600 text-white'
-                                : 'bg-white border border-slate-200 text-slate-700'
-                            }`}
-                          >
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${adm.role === 'main' ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700'}`}>
                             {adm.role}
                           </span>
-                          {!adm.is_active && (
-                            <span className="rounded-full bg-rose-100 text-rose-700 px-2 py-0.5 text-[10px] font-mono font-bold uppercase">
-                              Disabled
-                            </span>
-                          )}
+                          {!adm.is_active && <span className="rounded-full bg-rose-100 text-rose-700 px-2 py-0.5 text-[10px] font-mono font-bold uppercase">Disabled</span>}
                         </div>
                         <p className="text-[11px] text-slate-500 mt-1">
                           Last login: {adm.last_login_at ? new Date(adm.last_login_at).toLocaleString() : 'Never'}
                         </p>
                       </div>
-
                       {adm.role !== 'main' && (
                         <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleResetPassword(adm)}
-                            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-brand-300"
-                            title="Reset password"
-                          >
+                          <button type="button" onClick={() => handleResetPassword(adm)} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-brand-300">
                             <KeyRound className="h-3.5 w-3.5" /> Reset
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleAdmin(adm)}
-                            className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-amber-300"
-                          >
+                          <button type="button" onClick={() => handleToggleAdmin(adm)} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-amber-300">
                             {adm.is_active ? 'Disable' : 'Enable'}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteAdmin(adm)}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:border-rose-300 hover:text-rose-600"
-                            title="Delete admin"
-                          >
+                          <button type="button" onClick={() => handleDeleteAdmin(adm)} className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:border-rose-300 hover:text-rose-600">
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
@@ -1316,14 +1606,11 @@ export const AdminPage: React.FC = () => {
           {tab === 'activity' && (
             <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-soft">
               <h2 className="font-display text-xl font-bold text-navy-900 mb-4">
-                Recent Activity Audit Log
+                {isMainAdmin ? 'Full Team Activity Log' : 'My Activity Log'}
               </h2>
               <div className="space-y-2">
                 {activityLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs"
-                  >
+                  <div key={log.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono font-bold text-brand-700">@{log.actor_username}</span>
                       <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-600">
@@ -1332,14 +1619,10 @@ export const AdminPage: React.FC = () => {
                       <span className="font-semibold text-navy-900">{log.target}</span>
                       {log.details && <span className="text-slate-600">— {log.details}</span>}
                     </div>
-                    <span className="font-mono text-[11px] text-slate-400">
-                      {new Date(log.created_at).toLocaleString()}
-                    </span>
+                    <span className="font-mono text-[11px] text-slate-400">{new Date(log.created_at).toLocaleString()}</span>
                   </div>
                 ))}
-                {activityLogs.length === 0 && (
-                  <p className="text-sm text-slate-500 py-6 text-center">No activity logged yet.</p>
-                )}
+                {activityLogs.length === 0 && <p className="text-sm text-slate-500 py-6 text-center">No activity logged yet.</p>}
               </div>
             </div>
           )}

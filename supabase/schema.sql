@@ -56,6 +56,17 @@ create table if not exists public.enquiries (
   estimated_delivery text default '',
   public_summary text default '',
   admin_notes text default '',
+  pool_status text not null default 'available',
+  assigned_admin_id bigint references public.admins(id) on delete set null,
+  assigned_admin_username text default '',
+  assigned_admin_name text default '',
+  assigned_at timestamptz,
+  dropped_by_username text default '',
+  dropped_reason text default '',
+  transfer_to_admin_id bigint references public.admins(id) on delete set null,
+  transfer_to_username text default '',
+  transfer_to_name text default '',
+  transfer_note text default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

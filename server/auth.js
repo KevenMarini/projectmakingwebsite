@@ -117,7 +117,20 @@ export function parseCookies(cookieHeader = '') {
   return cookies;
 }
 
+/**
+ * Accepts EITHER Authorization: Bearer <token> OR HttpOnly cookie.
+ * Bearer tokens work reliably across cross-domain Vercel <-> Render deployments
+ * even when Chrome, Brave, or Safari block third-party cookies!
+ */
 export async function getSessionFromReq(req) {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const bearerToken = authHeader.slice(7).trim();
+    if (bearerToken) {
+      const session = await verifySession(bearerToken);
+      if (session) return session;
+    }
+  }
   const cookies = parseCookies(req.headers.cookie);
   return verifySession(cookies[COOKIE_NAME]);
 }

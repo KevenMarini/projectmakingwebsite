@@ -55,6 +55,7 @@ app.use(
       }
       return callback(new Error('Origin not allowed by CORS policy.'));
     },
+    allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true,
   })
 );
@@ -252,6 +253,7 @@ app.post('/api/enquiries', enquiryLimiter, (req, res) => {
         ...payload,
         status: 'submitted',
         progress_percent: 5,
+        pool_status: 'available',
         public_summary: 'Your enquiry has been received and is queued for feasibility review.',
         created_at: now,
         updated_at: now,
@@ -333,7 +335,8 @@ app.post(
     }
 
     await store.updateAdmin(admin.id, { lastLoginAt: new Date().toISOString() });
-    setSessionCookie(res, signSession(admin));
+    const sessionToken = signSession(admin);
+    setSessionCookie(res, sessionToken);
 
     await store.logActivity({
       actorUsername: admin.username,
@@ -345,6 +348,7 @@ app.post(
 
     return res.json({
       authenticated: true,
+      token: sessionToken,
       user: {
         id: admin.id,
         username: admin.username,
@@ -365,31 +369,320 @@ app.post('/api/admin/logout', (_req, res) => {
 // Admin Project, Progress & Billing Endpoints (Main Admin + Regular Admin)
 // ============================================================================
 
+// ============================================================================
+// Ownership Helper — Sub-admins can ONLY view/edit projects they own or unclaimed
+// Main Admin can view/edit everything!
+// ============================================================================
+
+function getPoolStatus(row) {
+  return row.pool_status || (row.assigned_admin_id ? 'claimed' : 'available');
+}
+
+function canAdminAccessProject(admin, project) {
+  if (!admin || !project) return false;
+  if (admin.role === 'main') return true;
+  const pool = getPoolStatus(project);
+  if (pool === 'claimed') {
+    return Number(project.assigned_admin_id) === Number(admin.uid);
+  }
+  return true; // available / dropped visible to all admins
+}
+
+function canAdminModifyProject(admin, project) {
+  if (!admin || !project) return false;
+  if (admin.role === 'main') return true;
+  return getPoolStatus(project) === 'claimed' && Number(project.assigned_admin_id) === Number(admin.uid);
+}
+
+// Safe active admin directory (for Transfer dropdown — NO passwords or admin mgmt!)
+app.get(
+  '/api/admin/directory',
+  requireAdmin,
+  wrap(async (_req, res) => {
+    const admins = await store.listActiveAdminDirectory();
+    res.json({ admins });
+  })
+);
+
 app.get(
   '/api/admin/enquiries',
   requireAdmin,
   wrap(async (req, res) => {
+    const rawView = cleanText(req.query.view, 32) || (req.admin.role === 'main' ? 'all_master' : 'available');
     const rawStatus = cleanText(req.query.status, 32);
     const statusFilter = rawStatus && VALID_STATUSES.has(rawStatus) ? rawStatus : '';
 
-    const [rows, counts] = await Promise.all([
-      store.listEnquiries(statusFilter),
-      store.getEnquiryCounts(VALID_STATUSES),
-    ]);
+    const allRows = await store.listEnquiries(statusFilter);
+    const isMain = req.admin.role === 'main';
+    const myUid = Number(req.admin.uid);
+
+    // Pool counts visible to this admin (sub-admins never see counts leaking other admins' private titles)
+    const poolCounts = {
+      available: 0,
+      dropped: 0,
+      mine: 0,
+      transfers: 0,
+      all_master: allRows.length,
+    };
+    for (const r of allRows) {
+      const ps = getPoolStatus(r);
+      if (ps === 'available') poolCounts.available += 1;
+      if (ps === 'dropped') poolCounts.dropped += 1;
+      if (ps === 'claimed' && Number(r.assigned_admin_id) === myUid) poolCounts.mine += 1;
+      if (Number(r.transfer_to_admin_id) === myUid) poolCounts.transfers += 1;
+    }
+
+    // Strict pool & isolation filter
+    const filtered = allRows.filter((row) => {
+      const ps = getPoolStatus(row);
+      const isMine = ps === 'claimed' && Number(row.assigned_admin_id) === myUid;
+      const isIncomingTransfer = Number(row.transfer_to_admin_id) === myUid;
+
+      if (rawView === 'available') return ps === 'available';
+      if (rawView === 'dropped') return ps === 'dropped';
+      if (rawView === 'mine') return isMine;
+      if (rawView === 'transfers') return isIncomingTransfer;
+      if (rawView === 'claimed_all') return isMain ? ps === 'claimed' : isMine;
+      // default / all_master
+      return isMain ? true : ps === 'available' || ps === 'dropped' || isMine || isIncomingTransfer;
+    });
 
     const enriched = await Promise.all(
-      rows.map(async (row) => {
+      filtered.map(async (row) => {
         const [attachments, emailLogs, updates, bill] = await Promise.all([
           store.listAttachmentsForEnquiry(row.id),
           store.listEmailLogsForEnquiry(row.id),
           store.listUpdatesForEnquiry(row.id),
           store.getBillForEnquiry(row.id),
         ]);
-        return { ...row, attachments, emailLogs, updates, bill };
+        return {
+          ...row,
+          pool_status: getPoolStatus(row),
+          attachments,
+          emailLogs,
+          updates,
+          bill,
+        };
       })
     );
 
-    res.json({ enquiries: enriched, counts, mailerConfigured: isMailerConfigured() });
+    const statusCounts = { total: filtered.length };
+    for (const s of VALID_STATUSES) statusCounts[s] = 0;
+    for (const r of filtered) {
+      if (r.status in statusCounts) statusCounts[r.status] += 1;
+    }
+
+    res.json({
+      enquiries: enriched,
+      counts: statusCounts,
+      poolCounts,
+      mailerConfigured: isMailerConfigured(),
+    });
+  })
+);
+
+// Accept an unclaimed or dropped project into this admin's My Projects list
+app.post(
+  '/api/admin/enquiries/:id/accept',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const project = await store.findEnquiryById(id);
+    if (!project) return res.status(404).json({ error: 'Project not found.' });
+
+    const ps = getPoolStatus(project);
+    if (ps === 'claimed' && Number(project.assigned_admin_id) !== Number(req.admin.uid)) {
+      return res.status(409).json({
+        error: `This project was already accepted by ${project.assigned_admin_name || project.assigned_admin_username || 'another admin'}.`,
+      });
+    }
+
+    const now = new Date().toISOString();
+    await store.updateEnquiry(id, {
+      pool_status: 'claimed',
+      assigned_admin_id: req.admin.uid,
+      assigned_admin_username: req.admin.sub,
+      assigned_admin_name: req.admin.name,
+      assigned_at: now,
+      dropped_by_username: '',
+      dropped_reason: '',
+      transfer_to_admin_id: null,
+      transfer_to_username: '',
+      transfer_to_name: '',
+      transfer_note: '',
+      updated_at: now,
+    });
+
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: ps === 'dropped' ? 'accept_dropped_project' : 'accept_project',
+      target: project.reference_id,
+      details: `${req.admin.name} accepted project`,
+    });
+
+    return res.json({ ok: true });
+  })
+);
+
+// Drop a claimed project back into the Dropped Down pool so another admin can take it
+app.post(
+  '/api/admin/enquiries/:id/drop',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const project = await store.findEnquiryById(id);
+    if (!project) return res.status(404).json({ error: 'Project not found.' });
+    if (!canAdminModifyProject(req.admin, project)) {
+      return res.status(403).json({ error: 'You can only drop a project assigned to you.' });
+    }
+
+    const reason = cleanText(req.body?.reason, 300);
+    const now = new Date().toISOString();
+    await store.updateEnquiry(id, {
+      pool_status: 'dropped',
+      assigned_admin_id: null,
+      assigned_admin_username: '',
+      assigned_admin_name: '',
+      dropped_by_username: req.admin.sub,
+      dropped_reason: reason,
+      transfer_to_admin_id: null,
+      transfer_to_username: '',
+      transfer_to_name: '',
+      transfer_note: '',
+      updated_at: now,
+    });
+
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: 'drop_project',
+      target: project.reference_id,
+      details: reason || 'Moved to Dropped Down pool',
+    });
+
+    return res.json({ ok: true });
+  })
+);
+
+// Request transfer of a claimed project to another active admin
+app.post(
+  '/api/admin/enquiries/:id/transfer',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const targetAdminId = Number(req.body?.targetAdminId);
+    const note = cleanText(req.body?.note, 300);
+
+    const project = await store.findEnquiryById(id);
+    if (!project) return res.status(404).json({ error: 'Project not found.' });
+    if (!canAdminModifyProject(req.admin, project)) {
+      return res.status(403).json({ error: 'You can only transfer a project assigned to you.' });
+    }
+
+    const targetAdmin = await store.findAdminById(targetAdminId);
+    if (!targetAdmin || !targetAdmin.is_active) {
+      return res.status(404).json({ error: 'Selected admin account is not available.' });
+    }
+    if (Number(targetAdmin.id) === Number(project.assigned_admin_id)) {
+      return res.status(400).json({ error: 'This project is already assigned to that admin.' });
+    }
+
+    const now = new Date().toISOString();
+    await store.updateEnquiry(id, {
+      transfer_to_admin_id: targetAdmin.id,
+      transfer_to_username: targetAdmin.username,
+      transfer_to_name: targetAdmin.display_name,
+      transfer_note: note,
+      updated_at: now,
+    });
+
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: 'request_transfer',
+      target: project.reference_id,
+      details: `To @${targetAdmin.username}${note ? ` — ${note}` : ''}`,
+    });
+
+    return res.json({ ok: true });
+  })
+);
+
+// Accept an incoming transfer request
+app.post(
+  '/api/admin/enquiries/:id/accept-transfer',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const project = await store.findEnquiryById(id);
+    if (!project) return res.status(404).json({ error: 'Project not found.' });
+
+    if (Number(project.transfer_to_admin_id) !== Number(req.admin.uid) && req.admin.role !== 'main') {
+      return res.status(403).json({ error: 'No pending transfer addressed to you.' });
+    }
+
+    const prevOwner = project.assigned_admin_username || 'previous';
+    const now = new Date().toISOString();
+    await store.updateEnquiry(id, {
+      pool_status: 'claimed',
+      assigned_admin_id: req.admin.uid,
+      assigned_admin_username: req.admin.sub,
+      assigned_admin_name: req.admin.name,
+      assigned_at: now,
+      transfer_to_admin_id: null,
+      transfer_to_username: '',
+      transfer_to_name: '',
+      transfer_note: '',
+      updated_at: now,
+    });
+
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: 'accept_transfer',
+      target: project.reference_id,
+      details: `Transferred from @${prevOwner} to @${req.admin.sub}`,
+    });
+
+    return res.json({ ok: true });
+  })
+);
+
+// Decline an incoming transfer request (or cancel outgoing transfer)
+app.post(
+  '/api/admin/enquiries/:id/decline-transfer',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const project = await store.findEnquiryById(id);
+    if (!project) return res.status(404).json({ error: 'Project not found.' });
+
+    const allowed =
+      req.admin.role === 'main' ||
+      Number(project.transfer_to_admin_id) === Number(req.admin.uid) ||
+      Number(project.assigned_admin_id) === Number(req.admin.uid);
+    if (!allowed) {
+      return res.status(403).json({ error: 'Not allowed to decline/cancel this transfer.' });
+    }
+
+    await store.updateEnquiry(id, {
+      transfer_to_admin_id: null,
+      transfer_to_username: '',
+      transfer_to_name: '',
+      transfer_note: '',
+      updated_at: new Date().toISOString(),
+    });
+
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: 'decline_transfer',
+      target: project.reference_id,
+      details: 'Transfer request cleared',
+    });
+
+    return res.json({ ok: true });
   })
 );
 
@@ -402,6 +695,9 @@ app.patch(
 
     const existing = await store.findEnquiryById(id);
     if (!existing) return res.status(404).json({ error: 'Enquiry not found.' });
+    if (!canAdminModifyProject(req.admin, existing)) {
+      return res.status(403).json({ error: 'Accept this project first or ask its assigned admin to transfer it.' });
+    }
 
     const nextStatus = req.body?.status !== undefined ? cleanText(req.body.status, 32) : existing.status;
     if (!VALID_STATUSES.has(nextStatus)) return res.status(400).json({ error: 'Invalid stage/status value.' });
@@ -451,6 +747,9 @@ app.post(
     const id = Number(req.params.id);
     const existing = await store.findEnquiryById(id);
     if (!existing) return res.status(404).json({ error: 'Project not found.' });
+    if (!canAdminModifyProject(req.admin, existing)) {
+      return res.status(403).json({ error: 'Only the assigned admin or Main Admin can update this project.' });
+    }
 
     const title = cleanText(req.body?.title, 120);
     const message = cleanText(req.body?.message, 1000);
@@ -487,7 +786,13 @@ app.delete(
   '/api/admin/enquiries/:id/updates/:updateId',
   requireAdmin,
   wrap(async (req, res) => {
-    await store.deleteProjectUpdate(Number(req.params.id), Number(req.params.updateId));
+    const id = Number(req.params.id);
+    const existing = await store.findEnquiryById(id);
+    if (!existing) return res.status(404).json({ error: 'Project not found.' });
+    if (!canAdminModifyProject(req.admin, existing)) {
+      return res.status(403).json({ error: 'Only the assigned admin or Main Admin can delete updates.' });
+    }
+    await store.deleteProjectUpdate(id, Number(req.params.updateId));
     return res.json({ ok: true });
   })
 );
@@ -499,6 +804,9 @@ app.put(
     const id = Number(req.params.id);
     const existing = await store.findEnquiryById(id);
     if (!existing) return res.status(404).json({ error: 'Project not found.' });
+    if (!canAdminModifyProject(req.admin, existing)) {
+      return res.status(403).json({ error: 'Only the assigned admin or Main Admin can update this project.' });
+    }
 
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
     const items = rawItems
@@ -550,8 +858,19 @@ app.put(
 app.get(
   '/api/admin/billing',
   requireAdmin,
-  wrap(async (_req, res) => {
-    const bills = await store.listAllBillsWithProjects();
+  wrap(async (req, res) => {
+    const allBills = await store.listAllBillsWithProjects();
+    // Sub-admins see bills only for projects they own; Main Admin sees everything
+    let bills = allBills;
+    if (req.admin.role !== 'main') {
+      const mine = await store.listEnquiries('');
+      const myIds = new Set(
+        mine
+          .filter((e) => getPoolStatus(e) === 'claimed' && Number(e.assigned_admin_id) === Number(req.admin.uid))
+          .map((e) => Number(e.id))
+      );
+      bills = allBills.filter((b) => myIds.has(Number(b.enquiry_id)));
+    }
     const totals = bills.reduce(
       (acc, b) => {
         acc.billed += b.total_amount;
@@ -568,8 +887,12 @@ app.get(
 app.get(
   '/api/admin/activity',
   requireAdmin,
-  wrap(async (_req, res) => {
-    const logs = await store.listActivityLogs(100);
+  wrap(async (req, res) => {
+    const allLogs = await store.listActivityLogs(120);
+    const logs =
+      req.admin.role === 'main'
+        ? allLogs
+        : allLogs.filter((l) => l.actor_username === req.admin.sub);
     res.json({ logs });
   })
 );
@@ -582,6 +905,10 @@ app.delete(
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid enquiry ID.' });
 
     const existing = await store.findEnquiryById(id);
+    if (!existing) return res.status(404).json({ error: 'Project not found.' });
+    if (req.admin.role !== 'main' && !canAdminModifyProject(req.admin, existing)) {
+      return res.status(403).json({ error: 'Only the assigned admin or Main Admin can delete this project.' });
+    }
     await store.deleteEnquiry(id);
     if (existing) {
       await store.logActivity({
@@ -605,6 +932,11 @@ app.get(
 
     const record = await store.findAttachmentById(id);
     if (!record) return res.status(404).json({ error: 'Attachment not found.' });
+
+    const parent = await store.findEnquiryById(record.enquiry_id);
+    if (!canAdminAccessProject(req.admin, parent)) {
+      return res.status(403).json({ error: 'Access denied: project is assigned to another admin.' });
+    }
 
     const buffer = await store.downloadStoredFile(record.stored_name);
     if (!buffer) return res.status(404).json({ error: 'File no longer available in storage.' });

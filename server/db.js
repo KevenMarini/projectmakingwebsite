@@ -140,6 +140,17 @@ function ensureColumn(table, column, definition) {
 ensureColumn('enquiries', 'progress_percent', 'INTEGER NOT NULL DEFAULT 5');
 ensureColumn('enquiries', 'estimated_delivery', "TEXT DEFAULT ''");
 ensureColumn('enquiries', 'public_summary', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'pool_status', "TEXT NOT NULL DEFAULT 'available'");
+ensureColumn('enquiries', 'assigned_admin_id', 'INTEGER');
+ensureColumn('enquiries', 'assigned_admin_username', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'assigned_admin_name', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'assigned_at', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'dropped_by_username', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'dropped_reason', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'transfer_to_admin_id', 'INTEGER');
+ensureColumn('enquiries', 'transfer_to_username', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'transfer_to_name', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'transfer_note', "TEXT DEFAULT ''");
 
 // Map legacy 'new' status to 'submitted' smoothly for existing rows
 db.prepare(`UPDATE enquiries SET status = 'submitted' WHERE status = 'new'`).run();
