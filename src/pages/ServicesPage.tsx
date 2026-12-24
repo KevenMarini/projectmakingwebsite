@@ -32,8 +32,18 @@ export const ServicesPage: React.FC = () => {
           <SectionHeading
             eyebrow="What We Build"
             title="School, college & custom projects."
-            description="Browse what we can help build — from Arduino science models and ESP32 mini-projects to simple websites and other feasible ideas."
+            description="Browse what we can help build — from Arduino science models and ESP32 mini-projects to websites and other feasible ideas."
           />
+
+          <div className="mt-6 inline-flex flex-wrap items-center gap-2 rounded-2xl border border-brand-200 bg-brand-50 px-5 py-3 text-sm text-navy-900 shadow-sm">
+            <span className="rounded-full bg-brand-600 px-2.5 py-0.5 text-[11px] font-bold text-white uppercase tracking-wide">
+              Pricing
+            </span>
+            <span>
+              Projects start as low as <strong className="text-brand-700">₹500*</strong>{' '}
+              <span className="text-slate-600">(build/service charge — excluding material &amp; component cost). Final quote depends on complexity and deadline.</span>
+            </span>
+          </div>
 
           <div className="mt-9 flex flex-wrap gap-2.5">
             <button

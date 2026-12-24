@@ -15,6 +15,7 @@ import {
   Send,
   Trash2,
 } from 'lucide-react';
+import { apiUrl } from '../config/api';
 import { SectionHeading } from '../components/SectionHeading';
 import { SeoHead } from '../components/SeoHead';
 
@@ -31,7 +32,7 @@ const PROJECT_CATEGORIES = [
 ];
 
 const BUDGET_OPTIONS = [
-  'Under ₹1,000',
+  '₹500–₹1,000 (excl. materials)',
   '₹1,000–₹3,000',
   '₹3,000–₹5,000',
   '₹5,000–₹10,000',
@@ -226,7 +227,7 @@ export const StartProjectPage: React.FC = () => {
       Object.entries(form).forEach(([k, v]) => data.append(k, v));
       files.forEach((file) => data.append('attachments', file));
 
-      const res = await fetch('/api/enquiries', { method: 'POST', body: data });
+      const res = await fetch(apiUrl('/api/enquiries'), { method: 'POST', body: data });
       const json = await res.json();
       if (!res.ok) {
         if (json?.fields) setErrors(json.fields);
@@ -253,7 +254,7 @@ export const StartProjectPage: React.FC = () => {
     }
     setTrackLoading(true);
     try {
-      const res = await fetch(`/api/enquiries/track/${encodeURIComponent(cleaned)}`);
+      const res = await fetch(apiUrl(`/api/enquiries/track/${encodeURIComponent(cleaned)}`));
       const json = await res.json();
       if (!res.ok) {
         setTrackError(json?.error || 'Enquiry not found.');
@@ -340,22 +341,17 @@ export const StartProjectPage: React.FC = () => {
 
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
-                to="/"
+                to={`/project-status?id=${encodeURIComponent(receipt.referenceId)}`}
                 className="inline-flex items-center justify-center rounded-full bg-brand-600 px-6 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700"
+              >
+                Track in Project Status Portal
+              </Link>
+              <Link
+                to="/"
+                className="inline-flex items-center justify-center rounded-full border-2 border-slate-200 px-5 py-3 text-sm font-bold text-navy-900 hover:border-brand-400"
               >
                 Back to Homepage
               </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  setReceipt(null);
-                  setFiles([]);
-                  setStep(1);
-                }}
-                className="inline-flex items-center justify-center rounded-full border-2 border-slate-200 px-5 py-3 text-sm font-bold text-navy-900 hover:border-brand-400"
-              >
-                Submit Another Project
-              </button>
             </div>
           </motion.div>
         </section>
@@ -378,6 +374,9 @@ export const StartProjectPage: React.FC = () => {
             title="Tell us what you need built."
             description="Whether it's a school model, college mini-project, or another custom idea — share your requirements below and we'll check feasibility, parts, and timeline."
           />
+          <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3.5 py-1 text-xs font-semibold text-amber-900">
+            Pricing starts as low as <strong>₹500*</strong> (excluding material &amp; component cost).
+          </p>
 
           {/* Animated Stepper */}
           <div className="mt-9 mb-8">

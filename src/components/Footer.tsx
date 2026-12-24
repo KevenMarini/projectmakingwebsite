@@ -1,15 +1,14 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Instagram, Linkedin, Mail, MessageCircle, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, Instagram, Linkedin, Mail, MessageCircle } from 'lucide-react';
 import { siteConfig } from '../config/site';
 import { BrandLogo } from './BrandLogo';
 
 export const Footer: React.FC = () => {
   return (
-    <footer className="relative border-t border-slate-200 bg-skywash-50">
+    <footer className="relative border-t border-slate-200 bg-skywash-50 print:hidden">
       <div className="mx-auto max-w-7xl px-5 sm:px-6 lg:px-8 py-14">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
-          {/* Brand Column */}
           <div className="lg:col-span-2">
             <Link to="/" className="group inline-block mb-4">
               <BrandLogo />
@@ -24,7 +23,6 @@ export const Footer: React.FC = () => {
             </div>
           </div>
 
-          {/* Navigation */}
           <div>
             <h3 className="tech-label text-slate-500 mb-4 font-semibold">Explore</h3>
             <ul className="space-y-2.5 text-sm font-medium">
@@ -49,7 +47,6 @@ export const Footer: React.FC = () => {
             </ul>
           </div>
 
-          {/* Channels */}
           <div>
             <h3 className="tech-label text-slate-500 mb-4 font-semibold">Connect</h3>
             <ul className="space-y-2.5 text-sm text-slate-700">
@@ -106,11 +103,10 @@ export const Footer: React.FC = () => {
           <div className="flex items-center gap-5">
             <span>Ideas. Projects. Built.</span>
             <Link
-              to="/admin"
-              className="inline-flex items-center gap-1.5 font-medium text-slate-600 hover:text-brand-700 transition-colors"
+              to="/project-status"
+              className="font-semibold text-brand-600 hover:text-brand-700 transition-colors"
             >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Studio Portal
+              Project Status Portal →
             </Link>
           </div>
         </div>

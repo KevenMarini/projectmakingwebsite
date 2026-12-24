@@ -89,14 +89,19 @@ export const HomePage: React.FC = () => {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.45 }}
-                className="inline-flex items-center gap-2 rounded-full bg-brand-50 border border-brand-200 px-3.5 py-1.5 mb-6 shadow-sm"
+                className="flex flex-wrap items-center gap-2.5 mb-6"
               >
-                <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                <span className="inline-flex items-center gap-2 rounded-full bg-brand-50 border border-brand-200 px-3.5 py-1.5 shadow-sm">
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                  </span>
+                  <span className="text-xs font-semibold text-brand-700">
+                    {siteConfig.statusText}
+                  </span>
                 </span>
-                <span className="text-xs font-semibold text-brand-700">
-                  {siteConfig.statusText}
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-300 px-3.5 py-1.5 text-xs font-bold text-amber-900 shadow-sm">
+                  Starting from ₹500<span className="font-normal text-amber-700">* (excl. materials)</span>
                 </span>
               </motion.div>
 
@@ -699,8 +704,9 @@ export const HomePage: React.FC = () => {
                 Have a school, college, or custom project idea?
               </h2>
               <p className="mt-4 text-brand-100 text-base sm:text-lg leading-relaxed">
-                Send your topic, rough sketch, or deadline through our quick 5-step form. We&apos;ll
-                check if it&apos;s feasible and get back to you with a simple plan and estimate.
+                Projects start as low as <strong className="text-white">₹500*</strong> (excluding
+                material cost). Send your topic, rough sketch, or deadline through our 5-step form
+                and track progress live on the Project Status portal.
               </p>
               <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3.5">
                 <motion.div whileHover={{ y: -3 }} whileTap={{ scale: 0.94 }}>

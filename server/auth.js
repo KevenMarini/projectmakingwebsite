@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
+import db from './db.js';
 
-const COOKIE_NAME = 'nexlab_session';
+const COOKIE_NAME = 'pj_admin_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 
 // Ephemeral fallback secret for local dev only — always set SESSION_SECRET in production
@@ -10,25 +11,58 @@ function getSessionSecret() {
   return process.env.SESSION_SECRET?.trim() || fallbackSecret;
 }
 
-export function getAdminCredentials() {
+/**
+ * Per-user random-salt scrypt hashing: returns "salt:derivedHex".
+ */
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 32).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyPasswordHash(input, storedHash) {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, expectedHex] = storedHash.split(':');
+  const actual = crypto.scryptSync(String(input), salt, 32);
+  const expected = Buffer.from(expectedHex, 'hex');
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+/**
+ * Ensures at least one Main Admin exists on startup.
+ * Reads ADMIN_USERNAME / ADMIN_PASSWORD from .env, falling back to clear dev defaults.
+ */
+export function seedMainAdminIfNeeded() {
+  const countRow = db.prepare(`SELECT COUNT(*) AS count FROM admins WHERE role = 'main'`).get();
+  if (Number(countRow?.count || 0) > 0) {
+    return { seeded: false, usingDefaultPassword: !process.env.ADMIN_PASSWORD?.trim() };
+  }
+
+  const username = (process.env.ADMIN_USERNAME?.trim() || 'pj_master').toLowerCase();
+  const password = process.env.ADMIN_PASSWORD?.trim() || 'ProjectJr#Admin2026!';
+  const displayName = process.env.ADMIN_DISPLAY_NAME?.trim() || 'Main Admin';
+
+  db.prepare(`
+    INSERT INTO admins (username, display_name, password_hash, role, is_active, created_by, created_at)
+    VALUES (?, ?, ?, 'main', 1, 'system', ?)
+  `).run(username, displayName, hashPassword(password), new Date().toISOString());
+
   return {
-    username: process.env.ADMIN_USERNAME?.trim() || 'admin',
-    password: process.env.ADMIN_PASSWORD?.trim() || 'nexlab-dev-admin',
+    seeded: true,
+    username,
+    password,
     usingDefaultPassword: !process.env.ADMIN_PASSWORD?.trim(),
   };
 }
 
-export function verifyPassword(input, expected) {
-  const salt = 'nexlab-admin-v1';
-  const a = crypto.scryptSync(String(input), salt, 32);
-  const b = crypto.scryptSync(String(expected), salt, 32);
-  return crypto.timingSafeEqual(a, b);
-}
-
-export function signSession(username) {
+export function signSession(admin) {
   const payload = Buffer.from(
     JSON.stringify({
-      sub: username,
+      uid: admin.id,
+      sub: admin.username,
+      name: admin.display_name,
+      role: admin.role,
       exp: Date.now() + SESSION_TTL_MS,
       nonce: crypto.randomBytes(8).toString('hex'),
     })
@@ -59,7 +93,17 @@ export function verifySession(token) {
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!parsed.exp || Date.now() > parsed.exp) return null;
-    return parsed;
+    // Always re-check database so deleted/deactivated admins lose access immediately
+    const row = db
+      .prepare(`SELECT id, username, display_name, role, is_active FROM admins WHERE id = ?`)
+      .get(parsed.uid);
+    if (!row || !row.is_active) return null;
+    return {
+      uid: row.id,
+      sub: row.username,
+      name: row.display_name,
+      role: row.role,
+    };
   } catch {
     return null;
   }
@@ -77,13 +121,18 @@ export function parseCookies(cookieHeader = '') {
   return cookies;
 }
 
+export function getSessionFromReq(req) {
+  const cookies = parseCookies(req.headers.cookie);
+  return verifySession(cookies[COOKIE_NAME]);
+}
+
 export function setSessionCookie(res, token) {
   const isProd = process.env.NODE_ENV === 'production';
   const attrs = [
     `${COOKIE_NAME}=${encodeURIComponent(token)}`,
     'HttpOnly',
     'Path=/',
-    'SameSite=Lax',
+    `SameSite=${isProd ? 'None' : 'Lax'}`,
     `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
   ];
   if (isProd) attrs.push('Secure');
@@ -91,14 +140,34 @@ export function setSessionCookie(res, token) {
 }
 
 export function clearSessionCookie(res) {
-  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`);
+  const isProd = process.env.NODE_ENV === 'production';
+  const attrs = [
+    `${COOKIE_NAME}=`,
+    'HttpOnly',
+    'Path=/',
+    `SameSite=${isProd ? 'None' : 'Lax'}`,
+    'Max-Age=0',
+  ];
+  if (isProd) attrs.push('Secure');
+  res.setHeader('Set-Cookie', attrs.join('; '));
 }
 
 export function requireAdmin(req, res, next) {
-  const cookies = parseCookies(req.headers.cookie);
-  const session = verifySession(cookies[COOKIE_NAME]);
+  const session = getSessionFromReq(req);
   if (!session) {
     return res.status(401).json({ error: 'Authentication required.' });
+  }
+  req.admin = session;
+  return next();
+}
+
+export function requireMainAdmin(req, res, next) {
+  const session = getSessionFromReq(req);
+  if (!session) {
+    return res.status(401).json({ error: 'Authentication required.' });
+  }
+  if (session.role !== 'main') {
+    return res.status(403).json({ error: 'Main Admin permission required for this action.' });
   }
   req.admin = session;
   return next();

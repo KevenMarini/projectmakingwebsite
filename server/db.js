@@ -12,7 +12,6 @@ if (!fs.existsSync(dataDir)) {
 const dbPath = path.join(dataDir, 'nexlab.db');
 const db = new DatabaseSync(dbPath);
 
-// WAL mode for solid concurrency and durability
 db.exec(`PRAGMA journal_mode = WAL;`);
 db.exec(`PRAGMA foreign_keys = ON;`);
 
@@ -36,7 +35,10 @@ db.exec(`
     email TEXT NOT NULL,
     phone TEXT NOT NULL,
     organization TEXT DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'new',
+    status TEXT NOT NULL DEFAULT 'submitted',
+    progress_percent INTEGER NOT NULL DEFAULT 5,
+    estimated_delivery TEXT DEFAULT '',
+    public_summary TEXT DEFAULT '',
     admin_notes TEXT DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -68,6 +70,85 @@ db.exec(`
     created_at TEXT NOT NULL,
     FOREIGN KEY (enquiry_id) REFERENCES enquiries(id) ON DELETE SET NULL
   );
+
+  -- Role-Based Admins ('main' can create/manage/delete other admins; 'admin' manages projects & bills only)
+  CREATE TABLE IF NOT EXISTS admins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    display_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('main', 'admin')),
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT DEFAULT 'system',
+    created_at TEXT NOT NULL,
+    last_login_at TEXT DEFAULT ''
+  );
+
+  -- Public progress updates posted by admins (visible on /project-status)
+  CREATE TABLE IF NOT EXISTS project_updates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    enquiry_id INTEGER NOT NULL,
+    stage TEXT NOT NULL,
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    author_name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (enquiry_id) REFERENCES enquiries(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_updates_enquiry ON project_updates(enquiry_id, created_at DESC);
+
+  -- Bills / Invoices per project (visible on /project-status)
+  CREATE TABLE IF NOT EXISTS project_bills (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    enquiry_id INTEGER UNIQUE NOT NULL,
+    invoice_number TEXT UNIQUE NOT NULL,
+    items_json TEXT NOT NULL DEFAULT '[]',
+    discount_amount REAL NOT NULL DEFAULT 0,
+    total_amount REAL NOT NULL DEFAULT 0,
+    amount_paid REAL NOT NULL DEFAULT 0,
+    payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'partial', 'paid')),
+    payment_note TEXT DEFAULT '',
+    due_date TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (enquiry_id) REFERENCES enquiries(id) ON DELETE CASCADE
+  );
+
+  -- Internal audit log of admin actions
+  CREATE TABLE IF NOT EXISTS activity_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_username TEXT NOT NULL,
+    actor_role TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT DEFAULT '',
+    details TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at DESC);
 `);
+
+// Safe forward migrations for existing databases created in earlier commits
+function ensureColumn(table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+  }
+}
+
+ensureColumn('enquiries', 'progress_percent', 'INTEGER NOT NULL DEFAULT 5');
+ensureColumn('enquiries', 'estimated_delivery', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'public_summary', "TEXT DEFAULT ''");
+
+// Map legacy 'new' status to 'submitted' smoothly for existing rows
+db.prepare(`UPDATE enquiries SET status = 'submitted' WHERE status = 'new'`).run();
+
+export function logActivity({ actorUsername, actorRole, action, target = '', details = '' }) {
+  db.prepare(`
+    INSERT INTO activity_logs (actor_username, actor_role, action, target, details, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(actorUsername, actorRole, action, target, details, new Date().toISOString());
+}
 
 export default db;

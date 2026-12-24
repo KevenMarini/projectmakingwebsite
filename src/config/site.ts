@@ -2,10 +2,15 @@
  * Central site configuration — update your real contact links here before publishing.
  * Placeholder values are clearly marked so no fake company details are claimed.
  */
+const customAdminPath = (import.meta.env.VITE_ADMIN_PATH as string | undefined)?.trim();
+
 export const siteConfig = {
   brandName: 'ProjectJr',
   tagline: 'Ideas. Projects. Built.',
   statusText: 'Open for Project Collaborations',
+  // Obscured admin portal route (never linked in public footer/navbar).
+  // Override anytime by setting VITE_ADMIN_PATH in your build environment.
+  adminPath: customAdminPath && customAdminPath.startsWith('/') ? customAdminPath : '/ops-pj-ctrl-9x7k2m',
   description:
     'We build practical projects for school students, college students, and makers — from Arduino circuits and ESP32 setups to websites and other ideas if feasible.',
   contact: {
@@ -23,6 +28,7 @@ export const siteConfig = {
     { label: 'Home', to: '/' },
     { label: 'Services', to: '/services' },
     { label: 'Projects', to: '/projects' },
+    { label: 'Project Status', to: '/project-status' },
     { label: 'Our Process', to: '/process' },
     { label: 'About', to: '/about' },
     { label: 'Contact', to: '/contact' },

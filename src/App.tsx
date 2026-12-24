@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { siteConfig } from './config/site';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { CustomCursor } from './components/CustomCursor';
@@ -11,6 +12,7 @@ import { ServicesPage } from './pages/ServicesPage';
 import { ServiceDetailPage } from './pages/ServiceDetailPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProjectDetailPage } from './pages/ProjectDetailPage';
+import { ProjectStatusPage } from './pages/ProjectStatusPage';
 import { ProcessPage } from './pages/ProcessPage';
 import { AboutPage } from './pages/AboutPage';
 import { ContactPage } from './pages/ContactPage';
@@ -35,11 +37,13 @@ const AnimatedRoutes: React.FC = () => {
           <Route path="/services/:slug" element={<ServiceDetailPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
           <Route path="/projects/:slug" element={<ProjectDetailPage />} />
+          <Route path="/project-status" element={<ProjectStatusPage />} />
           <Route path="/process" element={<ProcessPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/start-project" element={<StartProjectPage />} />
-          <Route path="/admin" element={<AdminPage />} />
+          {/* Separate obscured admin route (old /admin intentionally returns 404) */}
+          <Route path={siteConfig.adminPath} element={<AdminPage />} />
           <Route
             path="*"
             element={
