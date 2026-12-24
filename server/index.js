@@ -400,12 +400,11 @@ function normMatch(str = '') {
   return String(str).toLowerCase().replace(/[^a-z0-9]/g, '').trim();
 }
 
-function isEnteredAsOther(enquiry) {
-  if (!enquiry) return false;
-  if (enquiry.institution_kind === 'other') return true;
-  if (!enquiry.institution_id && enquiry.organization && enquiry.organization.trim().length > 0) return true;
-  if (!enquiry.area_id && enquiry.area_name && enquiry.area_name.trim().length > 0) return true;
-  return false;
+function getRejectedUsernames(row) {
+  return String(row.passed_on_by || '')
+    .split(',')
+    .map((u) => u.trim().toLowerCase())
+    .filter(Boolean);
 }
 
 function doesAdminMatchEnquiry(admin, enquiry) {
@@ -472,18 +471,25 @@ app.get(
       store.listActiveAdminDirectory(),
     ]);
     const myUid = Number(req.admin.uid);
-    const me = activeAdmins.find((a) => Number(a.id) === myUid) || { role: req.admin.role };
     const subAdmins = activeAdmins.filter((a) => !isPrivilegedRole(a.role));
 
     const annotate = (row) => {
-      const matchedAdmins = subAdmins.filter((a) => doesAdminMatchEnquiry(a, row));
+      const rejectedBy = getRejectedUsernames(row);
+      const allMatched = subAdmins.filter((a) => doesAdminMatchEnquiry(a, row));
+      // Only matching sub-admins who have NOT rejected/passed on this project yet
+      const activeMatchedAdmins = allMatched.filter(
+        (a) => !rejectedBy.includes(String(a.username || '').toLowerCase())
+      );
       const ps = getPoolStatus(row);
       const passedOn = Boolean(row.passed_on);
-      const otherEntry = isEnteredAsOther(row);
-      // If customer entered "Other" (manual school/college/area), ALWAYS show in All Available for everyone!
-      const isRestrictedToMatched = ps === 'available' && !passedOn && !otherEntry && matchedAdmins.length > 0;
-      const matchedToMe = !isPrivileged && isRestrictedToMatched && doesAdminMatchEnquiry(me, row);
-      return { row, ps, matchedAdmins, isRestrictedToMatched, matchedToMe, otherEntry };
+      // STRICT RULE: If ANY school/college OR area matches at least one active sub-admin
+      // who hasn't rejected it yet, show ONLY to those matching sub-admin(s) first!
+      const isRestrictedToMatched = ps === 'available' && !passedOn && activeMatchedAdmins.length > 0;
+      const matchedToMe =
+        !isPrivileged &&
+        isRestrictedToMatched &&
+        activeMatchedAdmins.some((a) => Number(a.id) === myUid);
+      return { row, ps, matchedAdmins: activeMatchedAdmins, isRestrictedToMatched, matchedToMe };
     };
 
     const annotated = allRows.map(annotate);
@@ -552,7 +558,8 @@ app.get(
   })
 );
 
-// Pass On a matched project so EVERY sub-admin from other schools/colleges/areas can see it
+// Reject / Pass On a matched project.
+// Stays hidden from All Available until EVERY matching sub-admin has rejected it.
 app.post(
   '/api/admin/enquiries/:id/pass-on',
   requireAdmin,
@@ -561,25 +568,52 @@ app.post(
     const project = await store.findEnquiryById(id);
     if (!project) return res.status(404).json({ error: 'Project not found.' });
     if (getPoolStatus(project) !== 'available') {
-      return res.status(400).json({ error: 'Only unclaimed projects can be passed on.' });
+      return res.status(400).json({ error: 'Only unclaimed projects can be rejected/passed on.' });
     }
+
+    const activeAdmins = await store.listActiveAdminDirectory();
+    const subAdmins = activeAdmins.filter((a) => !isPrivilegedRole(a.role));
+    const allMatched = subAdmins.filter((a) => doesAdminMatchEnquiry(a, project));
+    const isPrivileged = isPrivilegedRole(req.admin.role);
+    const myUsername = String(req.admin.sub || '').toLowerCase();
+
+    const rejectedSet = new Set(getRejectedUsernames(project));
+    if (!isPrivileged && !Boolean(project.passed_on) && allMatched.length > 0) {
+      const isMatchedCaller = allMatched.some(
+        (a) => String(a.username || '').toLowerCase() === myUsername
+      );
+      if (!isMatchedCaller) {
+        return res.status(403).json({
+          error: 'Only the matching sub-admin(s) can reject or pass on this project right now.',
+        });
+      }
+    }
+
+    rejectedSet.add(myUsername);
+
+    const remainingMatched = allMatched.filter(
+      (a) => !rejectedSet.has(String(a.username || '').toLowerCase())
+    );
+    const openToAll = isPrivilegedRole(req.admin.role) || remainingMatched.length === 0;
 
     const now = new Date().toISOString();
     await store.updateEnquiry(id, {
-      passed_on: true,
-      passed_on_by: req.admin.sub,
+      passed_on: openToAll,
+      passed_on_by: Array.from(rejectedSet).join(','),
       updated_at: now,
     });
 
     await store.logActivity({
       actorUsername: req.admin.sub,
       actorRole: req.admin.role,
-      action: 'pass_on_project',
+      action: openToAll ? 'pass_on_to_all' : 'reject_matched_project',
       target: project.reference_id,
-      details: 'Released from matched queue to All Available for every sub-admin',
+      details: openToAll
+        ? 'All matched sub-admins rejected — now open in All Available'
+        : `Rejected; ${remainingMatched.length} matched sub-admin(s) still remaining`,
     });
 
-    return res.json({ ok: true });
+    return res.json({ ok: true, openToAll, remainingMatched: remainingMatched.length });
   })
 );
 
@@ -597,6 +631,25 @@ app.post(
       return res.status(409).json({
         error: `This project was already accepted by ${project.assigned_admin_name || project.assigned_admin_username || 'another admin'}.`,
       });
+    }
+
+    if (ps === 'available' && !isPrivilegedRole(req.admin.role) && !Boolean(project.passed_on)) {
+      const activeAdmins = await store.listActiveAdminDirectory();
+      const subAdmins = activeAdmins.filter((a) => !isPrivilegedRole(a.role));
+      const rejectedBy = getRejectedUsernames(project);
+      const activeMatchedAdmins = subAdmins.filter(
+        (a) =>
+          doesAdminMatchEnquiry(a, project) &&
+          !rejectedBy.includes(String(a.username || '').toLowerCase())
+      );
+      if (
+        activeMatchedAdmins.length > 0 &&
+        !activeMatchedAdmins.some((a) => Number(a.id) === Number(req.admin.uid))
+      ) {
+        return res.status(403).json({
+          error: 'This project is currently reserved for matching sub-admin(s) until they reject it.',
+        });
+      }
     }
 
     const now = new Date().toISOString();

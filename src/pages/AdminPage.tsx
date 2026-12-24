@@ -732,7 +732,11 @@ export const AdminPage: React.FC = () => {
         notify(data?.error || 'Could not pass on project.', 'err');
         return;
       }
-      notify(`Passed ${proj.reference_id} on to All Available for every sub-admin!`);
+      notify(
+        data.openToAll
+          ? `${proj.reference_id} moved to All Available for every sub-admin.`
+          : `Rejected ${proj.reference_id}. Still reserved for ${data.remainingMatched} other matching sub-admin(s).`
+      );
       setSelectedId(null);
       await fetchEnquiries(poolView, filterStatus);
     } finally {
@@ -1261,7 +1265,7 @@ export const AdminPage: React.FC = () => {
                               {selected.pool_status === 'dropped'
                                 ? `Dropped by @${selected.dropped_by_username}${selected.dropped_reason ? ` — "${selected.dropped_reason}"` : ''}`
                                 : selected.is_matched_queue
-                                  ? 'Accept to move into My Projects, or Pass On so every sub-admin can pick it up.'
+                                  ? 'Only matching sub-admin(s) can see this right now. Accept it, or Reject to pass it on.'
                                   : 'Review the brief below and accept it to move it into your private My Projects list.'}
                             </p>
                           </div>
@@ -1273,7 +1277,7 @@ export const AdminPage: React.FC = () => {
                                 onClick={() => handlePassOnProject(selected)}
                                 className="inline-flex items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-5 py-3 text-xs font-bold text-slate-700 hover:border-brand-400 hover:text-brand-700 disabled:opacity-60"
                               >
-                                Pass On to All
+                                Reject / Pass On
                               </button>
                             )}
                             <button
