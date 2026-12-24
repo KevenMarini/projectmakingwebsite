@@ -14,6 +14,8 @@ import {
   LogOut,
   Mail,
   MapPin,
+  Pencil,
+  PhoneCall,
   Plus,
   Receipt,
   RefreshCw,
@@ -88,6 +90,16 @@ interface CatalogInstitution {
   name: string;
   area_id: number | null;
   area_name: string;
+}
+
+interface DirectContactRecord {
+  id: number;
+  label: string;
+  phone: string;
+  note: string;
+  whatsapp_enabled: boolean;
+  is_active: boolean;
+  created_at?: string;
 }
 
 interface AttachmentRecord {
@@ -195,7 +207,7 @@ interface ActivityLog {
   created_at: string;
 }
 
-type AdminTab = 'projects' | 'billing' | 'locations' | 'admins' | 'activity';
+type AdminTab = 'projects' | 'billing' | 'locations' | 'contacts' | 'admins' | 'activity';
 type PoolView = 'matched' | 'available' | 'dropped' | 'mine' | 'transfers' | 'all_master';
 
 export const AdminPage: React.FC = () => {
@@ -300,6 +312,21 @@ export const AdminPage: React.FC = () => {
   const [instNameInput, setInstNameInput] = useState('');
   const [instAreaIdInput, setInstAreaIdInput] = useState('');
 
+  // Main admin: Direct Contact Numbers shown after enquiry submission
+  const [contactList, setContactList] = useState<DirectContactRecord[]>([]);
+  const [contactLabelInput, setContactLabelInput] = useState('');
+  const [contactPhoneInput, setContactPhoneInput] = useState('');
+  const [contactNoteInput, setContactNoteInput] = useState('');
+  const [contactWaInput, setContactWaInput] = useState(true);
+  const [savingContact, setSavingContact] = useState(false);
+  const [editingContactId, setEditingContactId] = useState<number | null>(null);
+  const [editContactDraft, setEditContactDraft] = useState({
+    label: '',
+    phone: '',
+    note: '',
+    whatsappEnabled: true,
+  });
+
   // Activity log tab
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
 
@@ -394,6 +421,14 @@ export const AdminPage: React.FC = () => {
     }
   }, []);
 
+  const fetchContacts = useCallback(async () => {
+    const res = await authFetch('/api/admin/contacts');
+    if (res.ok) {
+      const data = await res.json();
+      setContactList(data.contacts || []);
+    }
+  }, []);
+
   useEffect(() => {
     checkSession();
   }, [checkSession]);
@@ -408,9 +443,10 @@ export const AdminPage: React.FC = () => {
   useEffect(() => {
     if (!authenticated) return;
     if (tab === 'billing') fetchBilling();
+    if (tab === 'contacts' && isMainAdmin) fetchContacts();
     if (tab === 'admins' && isMainAdmin) fetchAdmins();
     if (tab === 'activity' && isPrivileged) fetchActivity();
-  }, [authenticated, tab, isMainAdmin, isPrivileged, fetchBilling, fetchAdmins, fetchActivity]);
+  }, [authenticated, tab, isMainAdmin, isPrivileged, fetchBilling, fetchContacts, fetchAdmins, fetchActivity]);
 
   const selected = enquiries.find((e) => e.id === selectedId) || enquiries[0] || null;
 
@@ -799,6 +835,84 @@ export const AdminPage: React.FC = () => {
     notify('Removed entry.');
   };
 
+  const handleAddContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contactLabelInput.trim() || !contactPhoneInput.trim()) return;
+    setSavingContact(true);
+    try {
+      const res = await authFetch('/api/admin/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          label: contactLabelInput.trim(),
+          phone: contactPhoneInput.trim(),
+          note: contactNoteInput.trim(),
+          whatsappEnabled: contactWaInput,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data?.error || 'Could not add contact number.', 'err');
+        return;
+      }
+      setContactLabelInput('');
+      setContactPhoneInput('');
+      setContactNoteInput('');
+      setContactWaInput(true);
+      await fetchContacts();
+      notify('Added direct contact number.');
+    } finally {
+      setSavingContact(false);
+    }
+  };
+
+  const startEditContact = (c: DirectContactRecord) => {
+    setEditingContactId(c.id);
+    setEditContactDraft({
+      label: c.label,
+      phone: c.phone,
+      note: c.note || '',
+      whatsappEnabled: Boolean(c.whatsapp_enabled),
+    });
+  };
+
+  const handleSaveContactEdit = async (id: number) => {
+    const res = await authFetch(`/api/admin/contacts/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(editContactDraft),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      notify(data?.error || 'Could not update contact number.', 'err');
+      return;
+    }
+    setEditingContactId(null);
+    await fetchContacts();
+    notify('Updated contact number.');
+  };
+
+  const handleToggleContactActive = async (c: DirectContactRecord) => {
+    const res = await authFetch(`/api/admin/contacts/${c.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isActive: !c.is_active }),
+    });
+    if (res.ok) {
+      await fetchContacts();
+      notify(c.is_active ? 'Contact hidden from customers.' : 'Contact visible to customers.');
+    }
+  };
+
+  const handleDeleteContact = async (id: number) => {
+    if (!window.confirm('Delete this contact number?')) return;
+    const res = await authFetch(`/api/admin/contacts/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      await fetchContacts();
+      notify('Deleted contact number.');
+    }
+  };
+
   const handleSaveDetails = async () => {
     if (!selected) return;
     setSavingProject(true);
@@ -1052,6 +1166,7 @@ export const AdminPage: React.FC = () => {
                   fetchEnquiries(poolView, filterStatus);
                   fetchDirectory();
                   if (tab === 'billing') fetchBilling();
+                  if (tab === 'contacts' && isMainAdmin) fetchContacts();
                   if (tab === 'admins' && isMainAdmin) fetchAdmins();
                   if (tab === 'activity' && isPrivileged) fetchActivity();
                 }}
@@ -1087,6 +1202,7 @@ export const AdminPage: React.FC = () => {
               { id: 'projects', label: 'Projects & Pool', icon: FolderKanban, show: true },
               { id: 'billing', label: 'Bills & Payments', icon: Receipt, show: true },
               { id: 'locations', label: 'Schools & Areas', icon: MapPin, show: isMainAdmin },
+              { id: 'contacts', label: 'Direct Contacts', icon: PhoneCall, show: isMainAdmin },
               { id: 'admins', label: 'Manage Admins', icon: Users, show: isMainAdmin },
               { id: 'activity', label: 'Activity Log', icon: Activity, show: isPrivileged },
             ]
@@ -1967,6 +2083,181 @@ export const AdminPage: React.FC = () => {
                     </div>
                   ))}
                   {institutions.length === 0 && <p className="text-xs text-slate-500">No schools or colleges added yet.</p>}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= TAB: DIRECT CONTACTS (MAIN ONLY) ================= */}
+          {tab === 'contacts' && isMainAdmin && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft">
+                <h2 className="font-display text-xl font-bold text-navy-900 mb-2 flex items-center gap-2">
+                  <PhoneCall className="h-5 w-5 text-brand-600" /> Add Direct Contact
+                </h2>
+                <p className="text-xs text-slate-600 mb-5 leading-relaxed">
+                  Only Main Admin can manage these numbers. Active numbers appear right after a customer&apos;s Project ID so they can call or WhatsApp directly to fast-track review.
+                </p>
+                <form onSubmit={handleAddContact} className="space-y-3.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-navy-900 mb-1">Name / Label</label>
+                    <input
+                      type="text"
+                      value={contactLabelInput}
+                      onChange={(e) => setContactLabelInput(e.target.value)}
+                      placeholder="e.g. Project Coordinator / Hardware Lead"
+                      className={fieldCls}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-navy-900 mb-1">Phone Number</label>
+                    <input
+                      type="tel"
+                      value={contactPhoneInput}
+                      onChange={(e) => setContactPhoneInput(e.target.value)}
+                      placeholder="e.g. +91 98765 43210"
+                      className={fieldCls}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-navy-900 mb-1">Short Note (Optional)</label>
+                    <input
+                      type="text"
+                      value={contactNoteInput}
+                      onChange={(e) => setContactNoteInput(e.target.value)}
+                      placeholder="e.g. 9 AM – 9 PM · Fastest reply on WhatsApp"
+                      className={fieldCls}
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-navy-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={contactWaInput}
+                      onChange={(e) => setContactWaInput(e.target.checked)}
+                      className="accent-brand-600"
+                    />
+                    Show one-tap WhatsApp button (pre-filled with Project ID)
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={savingContact}
+                    className="w-full rounded-full bg-brand-600 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 disabled:opacity-60"
+                  >
+                    {savingContact ? 'Saving...' : 'Add Contact Number'}
+                  </button>
+                </form>
+              </div>
+
+              <div className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft">
+                <h2 className="font-display text-xl font-bold text-navy-900 mb-4">
+                  Post-Submission Contacts ({contactList.length})
+                </h2>
+                <div className="space-y-3">
+                  {contactList.map((c) => {
+                    const isEditing = editingContactId === c.id;
+                    return (
+                      <div key={c.id} className="rounded-2xl border border-slate-200 bg-skywash-50 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-navy-900">{c.label}</span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${
+                                  c.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                                }`}
+                              >
+                                {c.is_active ? 'Visible' : 'Hidden'}
+                              </span>
+                              {c.whatsapp_enabled && (
+                                <span className="rounded-full bg-white border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                  WhatsApp
+                                </span>
+                              )}
+                            </div>
+                            <p className="font-mono text-xs font-semibold text-brand-700 mt-1">{c.phone}</p>
+                            {c.note && <p className="text-[11px] text-slate-500 mt-0.5">{c.note}</p>}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => (isEditing ? setEditingContactId(null) : startEditContact(c))}
+                              className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-white px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50"
+                            >
+                              <Pencil className="h-3.5 w-3.5" /> {isEditing ? 'Close' : 'Edit'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleContactActive(c)}
+                              className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-amber-300"
+                            >
+                              {c.is_active ? 'Hide' : 'Show'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteContact(c.id)}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:border-rose-300 hover:text-rose-600"
+                              title="Delete contact"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isEditing && (
+                          <div className="border-t border-slate-200 pt-3 bg-white rounded-xl p-4 space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <input
+                                type="text"
+                                value={editContactDraft.label}
+                                onChange={(e) => setEditContactDraft((d) => ({ ...d, label: e.target.value }))}
+                                placeholder="Label"
+                                className={fieldCls}
+                              />
+                              <input
+                                type="tel"
+                                value={editContactDraft.phone}
+                                onChange={(e) => setEditContactDraft((d) => ({ ...d, phone: e.target.value }))}
+                                placeholder="Phone number"
+                                className={fieldCls}
+                              />
+                            </div>
+                            <input
+                              type="text"
+                              value={editContactDraft.note}
+                              onChange={(e) => setEditContactDraft((d) => ({ ...d, note: e.target.value }))}
+                              placeholder="Optional note"
+                              className={fieldCls}
+                            />
+                            <label className="flex items-center gap-2 text-xs font-semibold text-navy-900 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editContactDraft.whatsappEnabled}
+                                onChange={(e) =>
+                                  setEditContactDraft((d) => ({ ...d, whatsappEnabled: e.target.checked }))
+                                }
+                                className="accent-brand-600"
+                              />
+                              Enable WhatsApp button
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveContactEdit(c.id)}
+                              className="rounded-full bg-brand-600 px-5 py-2 text-xs font-bold text-white hover:bg-brand-700"
+                            >
+                              Save Changes
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {contactList.length === 0 && (
+                    <p className="text-sm text-slate-500 py-8 text-center">
+                      No direct contact numbers added yet. Once you add one, customers will see it right after their Project ID.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

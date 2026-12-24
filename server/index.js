@@ -157,15 +157,16 @@ app.get(
   })
 );
 
-// Public catalog of Main-Admin-managed Schools, Colleges & Areas (zero private data)
+// Public catalog of Main-Admin-managed Schools, Colleges, Areas & Direct Contacts (zero private data)
 app.get(
   '/api/public/catalog',
   wrap(async (_req, res) => {
-    const [areas, institutions] = await Promise.all([
+    const [areas, institutions, contacts] = await Promise.all([
       store.listAreas(),
       store.listInstitutions(),
+      store.listContactNumbers({ activeOnly: true }),
     ]);
-    res.json({ areas, institutions });
+    res.json({ areas, institutions, contacts });
   })
 );
 
@@ -1352,6 +1353,100 @@ app.delete(
   requireMainAdmin,
   wrap(async (req, res) => {
     await store.deleteInstitution(Number(req.params.id));
+    return res.json({ ok: true });
+  })
+);
+
+// MAIN ADMIN ONLY — Direct Contact Numbers shown after enquiry submission
+app.get(
+  '/api/admin/contacts',
+  requireMainAdmin,
+  wrap(async (_req, res) => {
+    const contacts = await store.listContactNumbers({ activeOnly: false });
+    res.json({ contacts });
+  })
+);
+
+app.post(
+  '/api/admin/contacts',
+  requireMainAdmin,
+  wrap(async (req, res) => {
+    const label = cleanText(req.body?.label, 80);
+    const phone = cleanText(req.body?.phone, 32);
+    const note = cleanText(req.body?.note, 120);
+    const whatsappEnabled = req.body?.whatsappEnabled !== false;
+    const isActive = req.body?.isActive !== false;
+
+    if (label.length < 2) {
+      return res.status(400).json({ error: 'Please enter a contact name or label (e.g. Project Coordinator).' });
+    }
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 7 || digits.length > 15) {
+      return res.status(400).json({ error: 'Please enter a valid phone number.' });
+    }
+
+    const contact = await store.createContactNumber({ label, phone, note, whatsappEnabled, isActive });
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: 'add_contact_number',
+      target: label,
+      details: phone,
+    });
+    return res.status(201).json({ ok: true, contact });
+  })
+);
+
+app.patch(
+  '/api/admin/contacts/:id',
+  requireMainAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid contact ID.' });
+
+    const patch = {};
+    if (req.body?.label !== undefined) {
+      const label = cleanText(req.body.label, 80);
+      if (label.length < 2) return res.status(400).json({ error: 'Label must be at least 2 characters.' });
+      patch.label = label;
+    }
+    if (req.body?.phone !== undefined) {
+      const phone = cleanText(req.body.phone, 32);
+      const digits = phone.replace(/\D/g, '');
+      if (digits.length < 7 || digits.length > 15) return res.status(400).json({ error: 'Please enter a valid phone number.' });
+      patch.phone = phone;
+    }
+    if (req.body?.note !== undefined) patch.note = cleanText(req.body.note, 120);
+    if (req.body?.whatsappEnabled !== undefined) patch.whatsappEnabled = Boolean(req.body.whatsappEnabled);
+    if (req.body?.isActive !== undefined) patch.isActive = Boolean(req.body.isActive);
+
+    const contact = await store.updateContactNumber(id, patch);
+    if (!contact) return res.status(404).json({ error: 'Contact number not found.' });
+
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: 'update_contact_number',
+      target: contact.label,
+      details: `${contact.phone}${contact.is_active ? '' : ' (hidden)'}`,
+    });
+    return res.json({ ok: true, contact });
+  })
+);
+
+app.delete(
+  '/api/admin/contacts/:id',
+  requireMainAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid contact ID.' });
+    await store.deleteContactNumber(id);
+    await store.logActivity({
+      actorUsername: req.admin.sub,
+      actorRole: req.admin.role,
+      action: 'delete_contact_number',
+      target: `#${id}`,
+    });
     return res.json({ ok: true });
   })
 );

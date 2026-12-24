@@ -880,3 +880,116 @@ export async function deleteInstitution(id) {
   }
   sqliteDb.prepare(`DELETE FROM institutions WHERE id = ?`).run(id);
 }
+
+// ============================================================================
+// DIRECT CONTACT NUMBERS (SHOWN AFTER PROJECT SUBMISSION — MAIN ADMIN ONLY)
+// ============================================================================
+
+export async function listContactNumbers({ activeOnly = false } = {}) {
+  if (useSupabase) {
+    let query = supabase.from('contact_numbers').select('*').order('created_at', { ascending: true });
+    if (activeOnly) query = query.eq('is_active', true);
+    const res = await query;
+    if (res.error) {
+      // Gracefully return [] if migration_v5_contacts.sql hasn't been executed yet
+      if (String(res.error.message || '').toLowerCase().includes('contact_numbers')) return [];
+      throw new Error(`Supabase error (listContactNumbers): ${res.error.message}`);
+    }
+    return (res.data || []).map((r) => ({
+      ...r,
+      whatsapp_enabled: Boolean(r.whatsapp_enabled),
+      is_active: Boolean(r.is_active),
+    }));
+  }
+  const rows = activeOnly
+    ? sqliteDb.prepare(`SELECT * FROM contact_numbers WHERE is_active = 1 ORDER BY created_at ASC, id ASC`).all()
+    : sqliteDb.prepare(`SELECT * FROM contact_numbers ORDER BY created_at ASC, id ASC`).all();
+  return rows.map((r) => ({
+    ...r,
+    whatsapp_enabled: Boolean(r.whatsapp_enabled),
+    is_active: Boolean(r.is_active),
+  }));
+}
+
+export async function createContactNumber({ label, phone, note = '', whatsappEnabled = true, isActive = true }) {
+  const now = new Date().toISOString();
+  if (useSupabase) {
+    const res = await supabase
+      .from('contact_numbers')
+      .insert({
+        label,
+        phone,
+        note,
+        whatsapp_enabled: Boolean(whatsappEnabled),
+        is_active: Boolean(isActive),
+        created_at: now,
+      })
+      .select('*')
+      .single();
+    const row = must(res, 'createContactNumber');
+    return {
+      ...row,
+      whatsapp_enabled: Boolean(row.whatsapp_enabled),
+      is_active: Boolean(row.is_active),
+    };
+  }
+  const result = sqliteDb
+    .prepare(
+      `INSERT INTO contact_numbers (label, phone, note, whatsapp_enabled, is_active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run(label, phone, note, whatsappEnabled ? 1 : 0, isActive ? 1 : 0, now);
+  return {
+    id: Number(result.lastInsertRowid),
+    label,
+    phone,
+    note,
+    whatsapp_enabled: Boolean(whatsappEnabled),
+    is_active: Boolean(isActive),
+    created_at: now,
+  };
+}
+
+export async function updateContactNumber(id, patch) {
+  if (useSupabase) {
+    const update = {};
+    if (patch.label !== undefined) update.label = patch.label;
+    if (patch.phone !== undefined) update.phone = patch.phone;
+    if (patch.note !== undefined) update.note = patch.note;
+    if (patch.whatsappEnabled !== undefined) update.whatsapp_enabled = Boolean(patch.whatsappEnabled);
+    if (patch.isActive !== undefined) update.is_active = Boolean(patch.isActive);
+    const res = await supabase.from('contact_numbers').update(update).eq('id', id).select('*').maybeSingle();
+    const row = must(res, 'updateContactNumber');
+    if (!row) return null;
+    return {
+      ...row,
+      whatsapp_enabled: Boolean(row.whatsapp_enabled),
+      is_active: Boolean(row.is_active),
+    };
+  }
+  if (patch.label !== undefined) sqliteDb.prepare(`UPDATE contact_numbers SET label = ? WHERE id = ?`).run(patch.label, id);
+  if (patch.phone !== undefined) sqliteDb.prepare(`UPDATE contact_numbers SET phone = ? WHERE id = ?`).run(patch.phone, id);
+  if (patch.note !== undefined) sqliteDb.prepare(`UPDATE contact_numbers SET note = ? WHERE id = ?`).run(patch.note, id);
+  if (patch.whatsappEnabled !== undefined) {
+    sqliteDb.prepare(`UPDATE contact_numbers SET whatsapp_enabled = ? WHERE id = ?`).run(patch.whatsappEnabled ? 1 : 0, id);
+  }
+  if (patch.isActive !== undefined) {
+    sqliteDb.prepare(`UPDATE contact_numbers SET is_active = ? WHERE id = ?`).run(patch.isActive ? 1 : 0, id);
+  }
+  const row = sqliteDb.prepare(`SELECT * FROM contact_numbers WHERE id = ?`).get(id);
+  if (!row) return null;
+  return {
+    ...row,
+    whatsapp_enabled: Boolean(row.whatsapp_enabled),
+    is_active: Boolean(row.is_active),
+  };
+}
+
+export async function deleteContactNumber(id) {
+  if (useSupabase) {
+    const res = await supabase.from('contact_numbers').delete().eq('id', id);
+    if (res.error) throw new Error(res.error.message);
+    return;
+  }
+  sqliteDb.prepare(`DELETE FROM contact_numbers WHERE id = ?`).run(id);
+}

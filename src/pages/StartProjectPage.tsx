@@ -11,9 +11,12 @@ import {
   Copy,
   FileUp,
   Loader2,
+  MessageCircle,
+  Phone,
   Search,
   Send,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import { apiUrl } from '../config/api';
 import { SearchableSelect } from '../components/SearchableSelect';
@@ -104,6 +107,26 @@ interface TrackedEnquiry {
   updated_at: string;
 }
 
+interface DirectContact {
+  id: number;
+  label: string;
+  phone: string;
+  note?: string;
+  whatsapp_enabled: boolean;
+}
+
+function buildTelHref(phone: string) {
+  const cleaned = phone.trim().replace(/[^\d+]/g, '');
+  return `tel:${cleaned}`;
+}
+
+function buildWhatsAppHref(phone: string, refId: string, projectTitle: string) {
+  let digits = phone.replace(/\D/g, '');
+  if (digits.length === 10) digits = `91${digits}`;
+  const text = `Hi ProjectJr! I just submitted my project enquiry (ID: ${refId}${projectTitle ? ` - ${projectTitle}` : ''}). Reaching out directly to confirm and speed up the review.`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+
 const ACCEPTED_EXT =
   '.png,.jpg,.jpeg,.webp,.svg,.pdf,.zip,.txt,.ino,.c,.h,.cpp,.py,.json,.csv,.kicad_pcb,.kicad_sch,.gbr,.ger';
 
@@ -128,11 +151,12 @@ export const StartProjectPage: React.FC = () => {
   const [trackError, setTrackError] = useState('');
   const [tracked, setTracked] = useState<TrackedEnquiry | null>(null);
 
-  // Live catalog of Schools, Colleges & Areas managed by Main Admin
+  // Live catalog of Schools, Colleges, Areas & Direct Contacts managed by Main Admin
   const [catalogAreas, setCatalogAreas] = useState<{ id: number; name: string }[]>([]);
   const [catalogInstitutions, setCatalogInstitutions] = useState<
     { id: number; kind: 'school' | 'college'; name: string; area_id: number | null; area_name: string }[]
   >([]);
+  const [directContacts, setDirectContacts] = useState<DirectContact[]>([]);
   const [customInstitution, setCustomInstitution] = useState('');
   const [customArea, setCustomArea] = useState('');
 
@@ -143,6 +167,7 @@ export const StartProjectPage: React.FC = () => {
         if (d) {
           setCatalogAreas(d.areas || []);
           setCatalogInstitutions(d.institutions || []);
+          setDirectContacts(d.contacts || []);
         }
       })
       .catch(() => {});
@@ -278,6 +303,13 @@ export const StartProjectPage: React.FC = () => {
         return;
       }
       setReceipt(json as SubmissionReceipt);
+      // Fetch latest contact numbers so newly added Main Admin contacts appear immediately
+      fetch(apiUrl('/api/public/catalog'))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.contacts) setDirectContacts(d.contacts);
+        })
+        .catch(() => {});
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       setServerError('Could not reach the backend API server. Make sure npm run dev is running.');
@@ -366,6 +398,58 @@ export const StartProjectPage: React.FC = () => {
                 {copiedRef ? 'Copied!' : 'Copy ID'}
               </button>
             </div>
+
+            {directContacts.length > 0 && (
+              <div className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
+                <div className="flex items-start gap-3 mb-4">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                    <Zap className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-base font-extrabold text-navy-900">
+                      Want to Fast-Track Your Project?
+                    </h2>
+                    <p className="text-xs text-slate-600 leading-relaxed mt-0.5">
+                      Reach out directly with your Project ID (<span className="font-mono font-semibold text-navy-900">{receipt.referenceId}</span>) to confirm your submission and speed up the review.
+                    </p>
+                  </div>
+                </div>
+                <div className="space-y-2.5">
+                  {directContacts.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-white px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-navy-900 truncate">{c.label}</p>
+                        <p className="font-mono text-xs font-semibold text-brand-700">{c.phone}</p>
+                        {c.note && <p className="text-[11px] text-slate-500 mt-0.5">{c.note}</p>}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <a
+                          href={buildTelHref(c.phone)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-navy-900 hover:border-brand-400 hover:text-brand-700 transition-colors"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          Call
+                        </a>
+                        {c.whatsapp_enabled && (
+                          <a
+                            href={buildWhatsAppHref(c.phone, receipt.referenceId, form.projectTitle)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition-colors"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            WhatsApp
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">

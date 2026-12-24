@@ -144,6 +144,16 @@ db.exec(`
     UNIQUE(kind, name),
     FOREIGN KEY (area_id) REFERENCES areas(id) ON DELETE SET NULL
   );
+
+  CREATE TABLE IF NOT EXISTS contact_numbers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    note TEXT DEFAULT '',
+    whatsapp_enabled INTEGER NOT NULL DEFAULT 1,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
 `);
 
 // Safe forward migrations for existing databases created in earlier commits
