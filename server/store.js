@@ -9,7 +9,18 @@ if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
 
-const SUPABASE_URL = process.env.SUPABASE_URL?.trim() || '';
+function normalizeSupabaseUrl(raw = '') {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    // Strip accidental paths like /rest/v1, /storage/v1, or trailing slashes
+    return new URL(trimmed).origin;
+  } catch {
+    return trimmed.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+  }
+}
+
+const SUPABASE_URL = normalizeSupabaseUrl(process.env.SUPABASE_URL);
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
 export const STORAGE_BUCKET = process.env.SUPABASE_STORAGE_BUCKET?.trim() || 'projectjr-attachments';
 
