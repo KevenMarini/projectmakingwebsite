@@ -28,7 +28,8 @@ const distDir = path.join(__dirname, '..', 'dist');
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
 const allowedOrigins = (
-  process.env.CORS_ORIGIN || 'http://localhost:5173,https://projectmakingwebsitetest.vercel.app'
+  process.env.CORS_ORIGIN ||
+  'http://localhost:5173,https://itzprojectjr.vercel.app,https://projectmakingwebsitetest.vercel.app'
 )
   .split(',')
   .map((o) => o.trim().replace(/\/+$/, ''))
