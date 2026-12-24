@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import db from './db.js';
+import * as store from './store.js';
 
 const COOKIE_NAME = 'pj_admin_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
@@ -11,9 +11,6 @@ function getSessionSecret() {
   return process.env.SESSION_SECRET?.trim() || fallbackSecret;
 }
 
-/**
- * Per-user random-salt scrypt hashing: returns "salt:derivedHex".
- */
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(String(password), salt, 32).toString('hex');
@@ -31,11 +28,10 @@ export function verifyPasswordHash(input, storedHash) {
 
 /**
  * Ensures at least one Main Admin exists on startup.
- * Reads ADMIN_USERNAME / ADMIN_PASSWORD from .env, falling back to clear dev defaults.
  */
-export function seedMainAdminIfNeeded() {
-  const countRow = db.prepare(`SELECT COUNT(*) AS count FROM admins WHERE role = 'main'`).get();
-  if (Number(countRow?.count || 0) > 0) {
+export async function seedMainAdminIfNeeded() {
+  const count = await store.countMainAdmins();
+  if (count > 0) {
     return { seeded: false, usingDefaultPassword: !process.env.ADMIN_PASSWORD?.trim() };
   }
 
@@ -43,10 +39,13 @@ export function seedMainAdminIfNeeded() {
   const password = process.env.ADMIN_PASSWORD?.trim() || 'ProjectJr#Admin2026!';
   const displayName = process.env.ADMIN_DISPLAY_NAME?.trim() || 'Main Admin';
 
-  db.prepare(`
-    INSERT INTO admins (username, display_name, password_hash, role, is_active, created_by, created_at)
-    VALUES (?, ?, ?, 'main', 1, 'system', ?)
-  `).run(username, displayName, hashPassword(password), new Date().toISOString());
+  await store.createAdmin({
+    username,
+    displayName,
+    passwordHash: hashPassword(password),
+    role: 'main',
+    createdBy: 'system',
+  });
 
   return {
     seeded: true,
@@ -74,7 +73,7 @@ export function signSession(admin) {
   return `${payload}.${sig}`;
 }
 
-export function verifySession(token) {
+export async function verifySession(token) {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -93,10 +92,7 @@ export function verifySession(token) {
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!parsed.exp || Date.now() > parsed.exp) return null;
-    // Always re-check database so deleted/deactivated admins lose access immediately
-    const row = db
-      .prepare(`SELECT id, username, display_name, role, is_active FROM admins WHERE id = ?`)
-      .get(parsed.uid);
+    const row = await store.findAdminById(parsed.uid);
     if (!row || !row.is_active) return null;
     return {
       uid: row.id,
@@ -121,7 +117,7 @@ export function parseCookies(cookieHeader = '') {
   return cookies;
 }
 
-export function getSessionFromReq(req) {
+export async function getSessionFromReq(req) {
   const cookies = parseCookies(req.headers.cookie);
   return verifySession(cookies[COOKIE_NAME]);
 }
@@ -152,23 +148,27 @@ export function clearSessionCookie(res) {
   res.setHeader('Set-Cookie', attrs.join('; '));
 }
 
-export function requireAdmin(req, res, next) {
-  const session = getSessionFromReq(req);
-  if (!session) {
-    return res.status(401).json({ error: 'Authentication required.' });
+export async function requireAdmin(req, res, next) {
+  try {
+    const session = await getSessionFromReq(req);
+    if (!session) return res.status(401).json({ error: 'Authentication required.' });
+    req.admin = session;
+    return next();
+  } catch (err) {
+    return next(err);
   }
-  req.admin = session;
-  return next();
 }
 
-export function requireMainAdmin(req, res, next) {
-  const session = getSessionFromReq(req);
-  if (!session) {
-    return res.status(401).json({ error: 'Authentication required.' });
+export async function requireMainAdmin(req, res, next) {
+  try {
+    const session = await getSessionFromReq(req);
+    if (!session) return res.status(401).json({ error: 'Authentication required.' });
+    if (session.role !== 'main') {
+      return res.status(403).json({ error: 'Main Admin permission required for this action.' });
+    }
+    req.admin = session;
+    return next();
+  } catch (err) {
+    return next(err);
   }
-  if (session.role !== 'main') {
-    return res.status(403).json({ error: 'Main Admin permission required for this action.' });
-  }
-  req.admin = session;
-  return next();
 }
