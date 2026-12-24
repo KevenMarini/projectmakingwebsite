@@ -127,7 +127,7 @@ function cleanText(value, maxLen = 4000) {
 function generateReferenceId() {
   const year = new Date().getFullYear();
   const suffix = crypto.randomBytes(3).toString('hex').toUpperCase().slice(0, 5);
-  return `NX-${year}-${suffix}`;
+  return `PJ-${year}-${suffix}`;
 }
 
 function removeUploadedFiles(files = []) {
@@ -169,8 +169,8 @@ app.get('/api/public/status', (_req, res) => {
 // Public reference tracker (returns non-sensitive status info only)
 app.get('/api/enquiries/track/:referenceId', (req, res) => {
   const ref = cleanText(req.params.referenceId, 32).toUpperCase();
-  if (!/^NX-\d{4}-[A-Z0-9]{4,8}$/.test(ref)) {
-    return res.status(400).json({ error: 'Please enter a valid reference ID (e.g. NX-2026-A1B2C).' });
+  if (!/^(PJ|NX)-\d{4}-[A-Z0-9]{4,8}$/.test(ref)) {
+    return res.status(400).json({ error: 'Please enter a valid reference ID (e.g. PJ-2026-A1B2C).' });
   }
 
   const row = db

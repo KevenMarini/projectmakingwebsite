@@ -7,7 +7,7 @@ function getMailConfig() {
   const secure = process.env.SMTP_SECURE === 'true';
   const user = process.env.SMTP_USER?.trim();
   const pass = process.env.SMTP_PASS?.trim();
-  const from = process.env.FROM_EMAIL?.trim() || 'NEXLAB Studio <hello@nexlab.example>';
+  const from = process.env.FROM_EMAIL?.trim() || 'ProjectJuniors <hello@projectjuniors.example>';
   const adminEmail = process.env.ADMIN_EMAIL?.trim() || '';
 
   const configured = Boolean(host && user && pass);
@@ -43,8 +43,8 @@ export async function sendEnquiryNotifications(enquiry, attachmentCount) {
     customerAck: 'skipped_unconfigured',
   };
 
-  const adminSubject = `[NEXLAB Enquiry ${enquiry.reference_id}] ${enquiry.project_title}`;
-  const ackSubject = `NEXLAB received your project enquiry (${enquiry.reference_id})`;
+  const adminSubject = `[ProjectJuniors Enquiry ${enquiry.reference_id}] ${enquiry.project_title}`;
+  const ackSubject = `ProjectJuniors received your project enquiry (${enquiry.reference_id})`;
 
   if (!config.configured) {
     if (config.adminEmail) {
@@ -86,7 +86,7 @@ export async function sendEnquiryNotifications(enquiry, attachmentCount) {
         to: config.adminEmail,
         subject: adminSubject,
         text: [
-          `New project enquiry received on NEXLAB.`,
+          `New project enquiry received on ProjectJuniors.`,
           `Reference: ${enquiry.reference_id}`,
           `Category: ${enquiry.category}`,
           `Title: ${enquiry.project_title}`,
@@ -143,7 +143,7 @@ export async function sendEnquiryNotifications(enquiry, attachmentCount) {
       text: [
         `Hi ${enquiry.full_name},`,
         ``,
-        `Thank you for reaching out to NEXLAB. We have received your project requirements and assigned reference ID ${enquiry.reference_id}.`,
+        `Thank you for reaching out to ProjectJuniors. We have received your project requirements and assigned reference ID ${enquiry.reference_id}.`,
         ``,
         `Project: ${enquiry.project_title}`,
         `Category: ${enquiry.category}`,
@@ -151,8 +151,8 @@ export async function sendEnquiryNotifications(enquiry, attachmentCount) {
         ``,
         `Our next step is to review technical feasibility and respond to schedule a quick discussion.`,
         ``,
-        `— NEXLAB`,
-        `From Concept to Creation.`,
+        `— ProjectJuniors`,
+        `Ideas. Projects. Built.`,
       ].join('\n'),
       html: `
         <div style="font-family:Inter,Arial,sans-serif;background:#070a0f;color:#e2e8f0;padding:28px;border:1px solid #1e293b;border-radius:10px;max-width:600px;">

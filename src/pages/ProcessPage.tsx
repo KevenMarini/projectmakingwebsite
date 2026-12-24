@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { processFaqs } from '../data/process';
 import { SectionHeading } from '../components/SectionHeading';
 import { ProcessTimeline } from '../components/ProcessTimeline';
+import { SectionDivider } from '../components/SectionDivider';
 import { SeoHead } from '../components/SeoHead';
 
 export const ProcessPage: React.FC = () => {
@@ -13,18 +14,18 @@ export const ProcessPage: React.FC = () => {
   return (
     <>
       <SeoHead
-        title="Our Process — How We Build"
-        description="See how NEXLAB takes hardware prototypes, embedded systems, and web applications from initial idea through discussion, proposal, development, testing, and delivery."
+        title="Our Process"
+        description="See how ProjectJuniors turns ideas into working prototypes and websites through six clear engineering stages."
       />
 
-      <section className="relative pt-32 pb-20 overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 bg-grid-animated opacity-50" aria-hidden="true" />
+      <section className="relative bg-white pt-32 pb-20 overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 bg-drafting-grid opacity-45" aria-hidden="true" />
         <div className="relative z-10 mx-auto max-w-6xl px-5 sm:px-6 lg:px-8">
           <div className="mb-16">
             <SectionHeading
               eyebrow="Our Process"
               title="Structured engineering from idea to delivery."
-              description="Every project—whether an ESP32 sensor rig or a full-stack web dashboard—follows a transparent six-stage workflow so you always know what comes next."
+              description="Whether it is an Arduino prototype, ESP32 sensor network, or custom website, every project follows six friendly, transparent steps."
               align="center"
             />
           </div>
@@ -34,7 +35,7 @@ export const ProcessPage: React.FC = () => {
           <div className="mt-16 text-center">
             <Link
               to="/start-project"
-              className="btn-cyber inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-electric-600 to-cyanx-500 px-7 py-3.5 text-sm font-semibold text-white shadow-[0_0_24px_rgba(6,182,212,0.28)]"
+              className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-7 py-4 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 transition-colors"
             >
               Start Step 01 — Share Your Idea
               <ArrowUpRight className="h-4 w-4" />
@@ -43,12 +44,13 @@ export const ProcessPage: React.FC = () => {
         </div>
       </section>
 
-      {/* FAQ Section */}
-      <section className="py-16 sm:py-24 border-t border-white/10 bg-charcoal-950/55">
+      <SectionDivider topColor="#ffffff" bottomColor="#f0f7ff" variant="wave" />
+
+      <section className="bg-[#f0f7ff] py-16 sm:py-24">
         <div className="mx-auto max-w-3xl px-5 sm:px-6 lg:px-8">
           <SectionHeading
             eyebrow="Common Questions"
-            title="Working with NEXLAB."
+            title="Working with ProjectJuniors."
             align="center"
           />
 
@@ -58,19 +60,19 @@ export const ProcessPage: React.FC = () => {
               return (
                 <div
                   key={faq.question}
-                  className="rounded-2xl border border-white/10 bg-charcoal-900/70 overflow-hidden"
+                  className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-soft"
                 >
                   <button
                     type="button"
                     onClick={() => setOpenFaq(isOpen ? null : idx)}
-                    className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left"
+                    className="w-full flex items-center justify-between gap-4 px-6 py-4 text-left"
                     aria-expanded={isOpen}
                   >
-                    <span className="text-sm sm:text-base font-medium text-white">
+                    <span className="text-sm sm:text-base font-bold text-navy-900">
                       {faq.question}
                     </span>
                     <ChevronDown
-                      className={`h-4 w-4 shrink-0 text-cyanx-400 transition-transform ${
+                      className={`h-4 w-4 shrink-0 text-brand-600 transition-transform duration-200 ${
                         isOpen ? 'rotate-180' : ''
                       }`}
                     />
@@ -84,7 +86,7 @@ export const ProcessPage: React.FC = () => {
                         transition={{ duration: 0.22 }}
                         className="overflow-hidden"
                       >
-                        <p className="px-5 pb-5 text-sm text-slate-400 leading-relaxed border-t border-white/5 pt-3">
+                        <p className="px-6 pb-5 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
                           {faq.answer}
                         </p>
                       </motion.div>

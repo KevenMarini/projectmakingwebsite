@@ -23,7 +23,7 @@ const AnimatedRoutes: React.FC = () => {
     <AnimatePresence mode="wait">
       <motion.main
         key={location.pathname}
-        initial={{ opacity: 0, y: 8 }}
+        initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -6 }}
         transition={{ duration: 0.24, ease: 'easeOut' }}
@@ -43,13 +43,13 @@ const AnimatedRoutes: React.FC = () => {
           <Route
             path="*"
             element={
-              <div className="pt-40 pb-28 text-center px-5">
-                <p className="tech-label text-cyanx-400 mb-3">404 // Route Not Found</p>
-                <h1 className="font-display text-4xl font-bold text-white mb-4">
-                  Signal lost on this path.
+              <div className="bg-white pt-40 pb-28 text-center px-5">
+                <p className="tech-label text-brand-600 font-semibold mb-3">404 · Page Not Found</p>
+                <h1 className="font-display text-4xl font-extrabold text-navy-900 mb-4">
+                  Looks like that circuit isn&apos;t connected.
                 </h1>
-                <a href="/" className="text-cyanx-300 hover:underline text-sm">
-                  Return to NEXLAB Home →
+                <a href="/" className="font-bold text-brand-600 hover:underline text-sm">
+                  Back to ProjectJuniors Home →
                 </a>
               </div>
             }
@@ -67,7 +67,7 @@ export const App: React.FC = () => {
         <ScrollToTop />
         <Preloader />
         <CustomCursor />
-        <div className="min-h-screen flex flex-col bg-obsidian text-slate-100">
+        <div className="min-h-screen flex flex-col bg-white text-navy-900">
           <Navbar />
           <AnimatedRoutes />
           <Footer />

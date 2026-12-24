@@ -14,7 +14,7 @@ export const processSteps: ProcessStep[] = [
     shortLabel: 'Requirement Intake',
     description:
       'Submit your project concept, goals, reference sketches, or technical constraints through the multi-step Start a Project form.',
-    deliverable: 'Unique enquiry reference ID (e.g. NX-2026-XXXXX)',
+    deliverable: 'Unique enquiry reference ID (e.g. PJ-2026-XXXXX)',
     typicalOutput: 'Requirement summary logged in studio queue',
   },
   {
@@ -78,7 +78,7 @@ export const processFaqs = [
   {
     question: 'Who supplies the electronic components for hardware builds?',
     answer:
-      'Either approach works. In Step 3 of the enquiry form, tell us whether you want NEXLAB to source components or whether you already have parts ready to ship or use.',
+      'Either approach works. In Step 3 of the enquiry form, tell us whether you want ProjectJuniors to source components or whether you already have parts ready to ship or use.',
   },
   {
     question: 'Are the portfolio projects shown on this site real completed builds?',

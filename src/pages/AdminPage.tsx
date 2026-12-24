@@ -113,9 +113,7 @@ export const AdminPage: React.FC = () => {
   }, [checkSession]);
 
   useEffect(() => {
-    if (authenticated) {
-      fetchEnquiries(filterStatus);
-    }
+    if (authenticated) fetchEnquiries(filterStatus);
   }, [authenticated, filterStatus, fetchEnquiries]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -160,9 +158,7 @@ export const AdminPage: React.FC = () => {
         credentials: 'include',
         body: JSON.stringify(patch),
       });
-      if (res.ok) {
-        await fetchEnquiries(filterStatus);
-      }
+      if (res.ok) await fetchEnquiries(filterStatus);
     } finally {
       setSavingId(null);
     }
@@ -181,15 +177,14 @@ export const AdminPage: React.FC = () => {
   };
 
   const selected = enquiries.find((e) => e.id === selectedId) || enquiries[0] || null;
-
   useEffect(() => {
     if (selected) setNoteDraft(selected.admin_notes || '');
   }, [selected]);
 
   if (checking) {
     return (
-      <section className="pt-40 pb-24 flex justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-cyanx-400" />
+      <section className="bg-skywash-50 pt-40 pb-24 flex justify-center min-h-[70vh]">
+        <Loader2 className="h-6 w-6 animate-spin text-brand-600" />
       </section>
     );
   }
@@ -197,50 +192,48 @@ export const AdminPage: React.FC = () => {
   if (!authenticated) {
     return (
       <>
-        <SeoHead title="Studio Admin Login" description="NEXLAB private enquiry portal." />
-        <section className="pt-36 pb-24 px-5">
-          <div className="mx-auto max-w-md rounded-3xl border border-white/10 bg-charcoal-900/85 p-8 shadow-2xl">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-cyanx-400/30 bg-cyanx-500/10 text-cyanx-300 mb-5">
+        <SeoHead title="Studio Admin Login" description="ProjectJuniors private enquiry portal." />
+        <section className="bg-skywash-50 pt-36 pb-24 px-5 min-h-[85vh]">
+          <div className="mx-auto max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-soft-lg">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 border border-brand-200 text-brand-600 mb-5">
               <Lock className="h-5 w-5" />
             </div>
-            <p className="tech-label text-[10px] text-cyanx-400 mb-1">Private Studio Portal</p>
-            <h1 className="font-display text-2xl font-bold text-white mb-2">Admin Sign In</h1>
-            <p className="text-xs text-slate-400 mb-6 leading-relaxed">
-              Protected by server-side HMAC session cookies. Set <code className="font-mono">ADMIN_USERNAME</code> and <code className="font-mono">ADMIN_PASSWORD</code> in your server <code className="font-mono">.env</code> file before deploying.
+            <p className="tech-label text-[10px] font-semibold text-brand-700 mb-1">Private Portal</p>
+            <h1 className="font-display text-2xl font-extrabold text-navy-900 mb-2">Admin Sign In</h1>
+            <p className="text-xs text-slate-600 mb-5 leading-relaxed">
+              Protected by server-side HMAC session cookies. Set <code className="font-mono">ADMIN_PASSWORD</code> in <code className="font-mono">.env</code> for production.
             </p>
-
             {usingDefault && (
-              <div className="mb-5 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs text-amber-200/90">
-                Local dev default active: username <code className="font-mono">admin</code> / password <code className="font-mono">nexlab-dev-admin</code>. Override in <code className="font-mono">.env</code> for production.
+              <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                Local dev default: <code className="font-mono font-semibold">admin</code> / <code className="font-mono font-semibold">nexlab-dev-admin</code>.
               </div>
             )}
-
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
-                <label className="block text-xs text-slate-300 mb-1.5">Username</label>
+                <label className="block text-xs font-semibold text-navy-900 mb-1.5">Username</label>
                 <input
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-obsidian px-4 py-2.5 text-sm text-white focus:border-cyanx-400/60 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-navy-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
                   required
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-300 mb-1.5">Password</label>
+                <label className="block text-xs font-semibold text-navy-900 mb-1.5">Password</label>
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-obsidian px-4 py-2.5 text-sm text-white focus:border-cyanx-400/60 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-navy-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
                   required
                 />
               </div>
-              {loginError && <p className="text-xs text-rose-400">{loginError}</p>}
+              {loginError && <p className="text-xs font-medium text-rose-600">{loginError}</p>}
               <button
                 type="submit"
                 disabled={loggingIn}
-                className="w-full rounded-xl bg-gradient-to-r from-electric-600 to-cyanx-500 py-3 text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
+                className="w-full rounded-full bg-brand-600 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {loggingIn && <Loader2 className="h-4 w-4 animate-spin" />}
                 Sign In to Portal
@@ -254,22 +247,22 @@ export const AdminPage: React.FC = () => {
 
   return (
     <>
-      <SeoHead title="Studio Admin Dashboard" description="Manage NEXLAB enquiries and attachments." />
-      <section className="pt-28 pb-20">
+      <SeoHead title="Studio Admin Dashboard" description="Manage ProjectJuniors enquiries." />
+      <section className="bg-skywash-50 pt-28 pb-20 min-h-[85vh]">
         <div className="mx-auto max-w-7xl px-5 sm:px-6 lg:px-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
             <div>
-              <div className="inline-flex items-center gap-2 tech-label text-cyanx-400 mb-1">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Studio Admin Portal
+              <div className="inline-flex items-center gap-2 tech-label font-semibold text-brand-700 mb-1">
+                <ShieldCheck className="h-4 w-4" />
+                ProjectJuniors Admin
               </div>
-              <h1 className="font-display text-3xl font-bold text-white">Enquiry Management</h1>
+              <h1 className="font-display text-3xl font-extrabold text-navy-900">Enquiry Management</h1>
             </div>
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => fetchEnquiries(filterStatus)}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-charcoal-900 px-4 py-2 text-xs font-medium text-slate-200 hover:border-cyanx-400/40"
+                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-navy-900 hover:border-brand-300"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
                 Refresh
@@ -277,7 +270,7 @@ export const AdminPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-charcoal-900 px-4 py-2 text-xs font-medium text-slate-300 hover:border-rose-400/40 hover:text-rose-200"
+                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:border-rose-300 hover:text-rose-600"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Sign Out
@@ -285,7 +278,6 @@ export const AdminPage: React.FC = () => {
             </div>
           </div>
 
-          {/* System Health Row */}
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
             {[
               ['Total', counts.total || 0],
@@ -294,22 +286,21 @@ export const AdminPage: React.FC = () => {
               ['In Progress', counts.in_progress || 0],
               ['SMTP Mailer', mailerConfigured ? 'ACTIVE' : 'LOG ONLY'],
             ].map(([label, val]) => (
-              <div key={String(label)} className="rounded-xl border border-white/10 bg-charcoal-900/70 p-4">
+              <div key={String(label)} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                 <p className="tech-label text-[10px] text-slate-500">{label}</p>
-                <p className="font-display text-2xl font-semibold text-white mt-1">{val}</p>
+                <p className="font-display text-2xl font-extrabold text-navy-900 mt-1">{val}</p>
               </div>
             ))}
           </div>
 
-          {/* Status Filter */}
           <div className="flex flex-wrap gap-2 mb-6">
             <button
               type="button"
               onClick={() => setFilterStatus('')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-mono border ${
+              className={`rounded-full px-3.5 py-1.5 text-xs font-mono font-semibold border ${
                 filterStatus === ''
-                  ? 'border-cyanx-400/50 bg-cyanx-500/15 text-cyanx-200'
-                  : 'border-white/10 bg-charcoal-900 text-slate-400'
+                  ? 'border-brand-600 bg-brand-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-600'
               }`}
             >
               all
@@ -319,10 +310,10 @@ export const AdminPage: React.FC = () => {
                 key={s}
                 type="button"
                 onClick={() => setFilterStatus(s)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-mono border ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-mono font-semibold border ${
                   filterStatus === s
-                    ? 'border-cyanx-400/50 bg-cyanx-500/15 text-cyanx-200'
-                    : 'border-white/10 bg-charcoal-900 text-slate-400'
+                    ? 'border-brand-600 bg-brand-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-600'
                 }`}
               >
                 {s.replace('_', ' ')}
@@ -330,14 +321,12 @@ export const AdminPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Main Split View */}
           {enquiries.length === 0 ? (
-            <div className="rounded-2xl border border-white/10 bg-charcoal-900/60 p-12 text-center text-slate-400">
-              No enquiries found yet. Submit a test enquiry on the Start a Project page to inspect it here.
+            <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center text-slate-600 shadow-soft">
+              No enquiries found yet. Submit a test enquiry on the Start Your Project page to view it here.
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* List */}
               <div className="lg:col-span-4 space-y-2.5 max-h-[680px] overflow-y-auto pr-1">
                 {enquiries.map((item) => {
                   const isActive = selected?.id === item.id;
@@ -346,20 +335,20 @@ export const AdminPage: React.FC = () => {
                       key={item.id}
                       type="button"
                       onClick={() => setSelectedId(item.id)}
-                      className={`w-full text-left rounded-xl border p-4 transition-colors ${
+                      className={`w-full text-left rounded-2xl border p-4 transition-all ${
                         isActive
-                          ? 'border-cyanx-400/50 bg-cyanx-500/10'
-                          : 'border-white/10 bg-charcoal-900/70 hover:border-white/25'
+                          ? 'border-brand-500 bg-brand-50 shadow-sm'
+                          : 'border-slate-200 bg-white hover:border-brand-200'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="font-mono text-[11px] text-cyanx-300">{item.reference_id}</span>
-                        <span className="rounded-full bg-white/5 border border-white/10 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-300">
+                        <span className="font-mono text-[11px] font-bold text-brand-700">{item.reference_id}</span>
+                        <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 font-mono text-[10px] uppercase text-slate-700">
                           {item.status.replace('_', ' ')}
                         </span>
                       </div>
-                      <p className="text-sm font-semibold text-white truncate">{item.project_title}</p>
-                      <p className="text-xs text-slate-400 truncate mt-0.5">
+                      <p className="text-sm font-bold text-navy-900 truncate">{item.project_title}</p>
+                      <p className="text-xs text-slate-500 truncate mt-0.5">
                         {item.full_name} · {item.category}
                       </p>
                     </button>
@@ -367,16 +356,15 @@ export const AdminPage: React.FC = () => {
                 })}
               </div>
 
-              {/* Detail Panel */}
               {selected && (
-                <div className="lg:col-span-8 rounded-2xl border border-white/10 bg-charcoal-900/75 p-6 sm:p-7 space-y-6">
-                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-5">
+                <div className="lg:col-span-8 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-soft space-y-6">
+                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-5">
                     <div>
-                      <span className="font-mono text-xs text-cyanx-300">{selected.reference_id}</span>
-                      <h2 className="font-display text-2xl font-semibold text-white mt-1">
+                      <span className="font-mono text-xs font-bold text-brand-700">{selected.reference_id}</span>
+                      <h2 className="font-display text-2xl font-extrabold text-navy-900 mt-1">
                         {selected.project_title}
                       </h2>
-                      <p className="text-xs text-slate-400 mt-1">
+                      <p className="text-xs text-slate-500 mt-1">
                         Submitted {new Date(selected.created_at).toLocaleString()}
                       </p>
                     </div>
@@ -385,18 +373,16 @@ export const AdminPage: React.FC = () => {
                         value={selected.status}
                         disabled={savingId === selected.id}
                         onChange={(e) => updateEnquiry(selected.id, { status: e.target.value })}
-                        className="rounded-lg border border-cyanx-400/30 bg-obsidian px-3 py-2 text-xs font-mono text-cyanx-200 focus:outline-none"
+                        className="rounded-full border border-brand-200 bg-brand-50 px-3.5 py-2 text-xs font-mono font-bold text-brand-700 focus:outline-none"
                       >
                         {STATUS_OPTIONS.map((s) => (
-                          <option key={s} value={s}>
-                            {s.replace('_', ' ').toUpperCase()}
-                          </option>
+                          <option key={s} value={s}>{s.replace('_', ' ').toUpperCase()}</option>
                         ))}
                       </select>
                       <button
                         type="button"
                         onClick={() => deleteEnquiry(selected.id)}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-slate-400 hover:border-rose-400/40 hover:text-rose-400"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:border-rose-300 hover:text-rose-600"
                         title="Delete enquiry"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -417,31 +403,30 @@ export const AdminPage: React.FC = () => {
                       ['Components / Delivery', `${selected.components_needed} / ${selected.physical_delivery}`],
                       ['Preferred Tech', selected.preferred_tech || '—'],
                     ].map(([k, v]) => (
-                      <div key={k} className="rounded-lg bg-obsidian/70 border border-white/5 px-3.5 py-2.5">
+                      <div key={k} className="rounded-xl bg-skywash-50 border border-slate-100 px-3.5 py-2.5">
                         <span className="text-slate-500 block">{k}</span>
-                        <span className="text-slate-200 break-words">{v}</span>
+                        <span className="font-semibold text-navy-900 break-words">{v}</span>
                       </div>
                     ))}
                   </div>
 
                   <div className="space-y-3 text-sm">
                     <div>
-                      <p className="tech-label text-[10px] text-slate-400 mb-1">Description</p>
-                      <p className="text-slate-200 whitespace-pre-wrap leading-relaxed bg-obsidian/60 border border-white/5 rounded-xl p-4">
+                      <p className="tech-label text-[10px] font-semibold text-slate-500 mb-1">Description</p>
+                      <p className="text-slate-700 whitespace-pre-wrap leading-relaxed bg-slate-50 border border-slate-200 rounded-2xl p-4">
                         {selected.description}
                       </p>
                     </div>
                     <div>
-                      <p className="tech-label text-[10px] text-slate-400 mb-1">Expected Outcome</p>
-                      <p className="text-slate-300 bg-obsidian/60 border border-white/5 rounded-xl p-4">
+                      <p className="tech-label text-[10px] font-semibold text-slate-500 mb-1">Expected Outcome</p>
+                      <p className="text-slate-700 bg-slate-50 border border-slate-200 rounded-2xl p-4">
                         {selected.expected_outcome}
                       </p>
                     </div>
                   </div>
 
-                  {/* Attachments */}
                   <div>
-                    <p className="tech-label text-[10px] text-slate-400 mb-2">
+                    <p className="tech-label text-[10px] font-semibold text-slate-500 mb-2">
                       Attachments ({selected.attachments.length})
                     </p>
                     {selected.attachments.length === 0 ? (
@@ -452,58 +437,48 @@ export const AdminPage: React.FC = () => {
                           <a
                             key={att.id}
                             href={`/api/admin/files/${att.id}`}
-                            className="inline-flex items-center gap-2 rounded-lg border border-cyanx-400/25 bg-obsidian px-3 py-2 text-xs text-cyanx-200 hover:border-cyanx-400"
+                            className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-3.5 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100"
                           >
                             <Download className="h-3.5 w-3.5" />
                             <span>{att.original_name}</span>
-                            <span className="text-slate-500">
-                              ({(att.size_bytes / 1024).toFixed(0)} KB)
-                            </span>
+                            <span className="text-slate-500">({(att.size_bytes / 1024).toFixed(0)} KB)</span>
                           </a>
                         ))}
                       </div>
                     )}
                   </div>
 
-                  {/* Email Logs */}
                   <div>
-                    <p className="tech-label text-[10px] text-slate-400 mb-2 flex items-center gap-1.5">
+                    <p className="tech-label text-[10px] font-semibold text-slate-500 mb-2 flex items-center gap-1.5">
                       <Mail className="h-3.5 w-3.5" />
-                      Email Notification Log ({selected.emailLogs.length})
+                      Email Log ({selected.emailLogs.length})
                     </p>
                     <div className="space-y-1.5">
                       {selected.emailLogs.map((log) => (
-                        <div
-                          key={log.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-obsidian/60 border border-white/5 px-3 py-2 text-xs"
-                        >
-                          <span className="text-slate-300">
-                            <strong className="font-mono text-slate-400">{log.email_type}</strong> →{' '}
-                            {log.recipient}
+                        <div key={log.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-xs">
+                          <span className="text-slate-700">
+                            <strong className="font-mono text-navy-900">{log.email_type}</strong> → {log.recipient}
                           </span>
-                          <span className="font-mono text-[10px] uppercase text-cyanx-300">
-                            {log.status}
-                          </span>
+                          <span className="font-mono text-[10px] font-bold uppercase text-brand-700">{log.status}</span>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  {/* Admin Notes */}
                   <div>
-                    <p className="tech-label text-[10px] text-slate-400 mb-2">Internal Notes</p>
+                    <p className="tech-label text-[10px] font-semibold text-slate-500 mb-2">Internal Notes</p>
                     <textarea
                       rows={3}
                       value={noteDraft}
                       onChange={(e) => setNoteDraft(e.target.value)}
                       placeholder="Add scoping notes, component cost estimate, or follow-up details..."
-                      className="w-full rounded-xl border border-white/10 bg-obsidian px-4 py-3 text-sm text-white focus:border-cyanx-400/50 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-navy-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
                     />
                     <button
                       type="button"
                       disabled={savingId === selected.id}
                       onClick={() => updateEnquiry(selected.id, { adminNotes: noteDraft })}
-                      className="mt-2.5 rounded-lg bg-cyanx-500/20 border border-cyanx-400/40 px-4 py-2 text-xs font-medium text-cyanx-200 hover:bg-cyanx-500/30 disabled:opacity-50"
+                      className="mt-2.5 rounded-full bg-brand-600 px-5 py-2 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-50"
                     >
                       {savingId === selected.id ? 'Saving...' : 'Save Notes'}
                     </button>

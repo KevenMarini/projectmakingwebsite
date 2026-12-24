@@ -109,6 +109,7 @@ export const StartProjectPage: React.FC = () => {
   }, [searchParams]);
 
   const [step, setStep] = useState(initialCategory ? 2 : 1);
+  const [direction, setDirection] = useState(1);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState('');
@@ -116,7 +117,6 @@ export const StartProjectPage: React.FC = () => {
   const [receipt, setReceipt] = useState<SubmissionReceipt | null>(null);
   const [copiedRef, setCopiedRef] = useState(false);
 
-  // Reference tracker state
   const [trackInput, setTrackInput] = useState('');
   const [trackLoading, setTrackLoading] = useState(false);
   const [trackError, setTrackError] = useState('');
@@ -160,7 +160,6 @@ export const StartProjectPage: React.FC = () => {
       delete next.files;
       return next;
     });
-
     const combined = [...files, ...chosen].slice(0, 5);
     const oversized = combined.find((f) => f.size > 10 * 1024 * 1024);
     if (oversized) {
@@ -180,9 +179,7 @@ export const StartProjectPage: React.FC = () => {
 
   const validateStep = (targetStep: number): boolean => {
     const next: Record<string, string> = {};
-    if (targetStep === 1 && !form.category) {
-      next.category = 'Please choose a project category to continue.';
-    }
+    if (targetStep === 1 && !form.category) next.category = 'Please choose a project category.';
     if (targetStep === 2) {
       if (form.projectTitle.trim().length < 3) next.projectTitle = 'Enter a short project title (at least 3 characters).';
       if (form.description.trim().length < 15) next.description = 'Describe your idea in at least 15 characters.';
@@ -205,46 +202,41 @@ export const StartProjectPage: React.FC = () => {
     return Object.keys(next).length === 0;
   };
 
+  const goToStep = (nextStep: number) => {
+    setDirection(nextStep >= step ? 1 : -1);
+    setStep(nextStep);
+    window.scrollTo({ top: 110, behavior: 'smooth' });
+  };
+
   const handleNext = () => {
-    if (validateStep(step)) {
-      setStep((s) => Math.min(s + 1, 6));
-      window.scrollTo({ top: 120, behavior: 'smooth' });
-    }
+    if (validateStep(step)) goToStep(Math.min(step + 1, 6));
   };
 
   const handleSubmit = async () => {
     setServerError('');
     for (let s = 1; s <= 5; s += 1) {
       if (!validateStep(s)) {
-        setStep(s);
+        goToStep(s);
         return;
       }
     }
-
     setSubmitting(true);
     try {
       const data = new FormData();
       Object.entries(form).forEach(([k, v]) => data.append(k, v));
       files.forEach((file) => data.append('attachments', file));
 
-      const res = await fetch('/api/enquiries', {
-        method: 'POST',
-        body: data,
-      });
+      const res = await fetch('/api/enquiries', { method: 'POST', body: data });
       const json = await res.json();
-
       if (!res.ok) {
         if (json?.fields) setErrors(json.fields);
-        setServerError(json?.error || 'Could not submit enquiry. Please check your entries and try again.');
+        setServerError(json?.error || 'Could not submit enquiry. Please check your entries.');
         return;
       }
-
       setReceipt(json as SubmissionReceipt);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
-      setServerError(
-        'Could not reach the NEXLAB backend API. Make sure the API server is running (npm run dev) and try again.'
-      );
+      setServerError('Could not reach the backend API server. Make sure npm run dev is running.');
     } finally {
       setSubmitting(false);
     }
@@ -256,7 +248,7 @@ export const StartProjectPage: React.FC = () => {
     setTracked(null);
     const cleaned = trackInput.trim().toUpperCase();
     if (!cleaned) {
-      setTrackError('Enter a reference ID (e.g. NX-2026-A1B2C).');
+      setTrackError('Enter a reference ID (e.g. PJ-2026-A1B2C).');
       return;
     }
     setTrackLoading(true);
@@ -282,58 +274,63 @@ export const StartProjectPage: React.FC = () => {
       setCopiedRef(true);
       setTimeout(() => setCopiedRef(false), 2000);
     } catch {
-      // clipboard unavailable
+      // ignore
     }
   };
+
+  const inputClass =
+    'w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-navy-900 placeholder-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 transition-all';
 
   if (receipt) {
     return (
       <>
-        <SeoHead title="Enquiry Received" description="Your NEXLAB project enquiry has been securely recorded." />
-        <section className="pt-32 pb-24 px-5 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-2xl rounded-3xl border border-cyanx-400/35 bg-charcoal-900/85 backdrop-blur-md p-7 sm:p-10 shadow-[0_0_60px_rgba(6,182,212,0.12)]">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-cyanx-400/40 bg-cyanx-500/15 text-cyanx-300 mb-6">
+        <SeoHead title="Enquiry Received" description="Your ProjectJuniors enquiry has been saved." />
+        <section className="bg-skywash-50 pt-32 pb-24 px-5 sm:px-6 lg:px-8 min-h-[85vh]">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 240, damping: 20 }}
+            className="mx-auto max-w-2xl rounded-3xl border border-slate-200 bg-white p-8 sm:p-11 shadow-soft-lg"
+          >
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 mb-6">
               <CheckCircle2 className="h-7 w-7" />
             </div>
-
-            <p className="tech-label text-cyanx-400 mb-2">Submission Logged</p>
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-white mb-4">
-              Your project requirements have been received.
+            <p className="tech-label text-brand-700 font-semibold mb-2">Enquiry Received</p>
+            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-navy-900 mb-3">
+              Awesome — we&apos;ve got your idea!
             </h1>
-            <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-              Thank you, <strong className="text-white">{form.fullName}</strong>. Your enquiry has been
-              saved to our studio database and will be reviewed for technical feasibility, timeline,
-              and scope. Save the reference number below to track your status anytime.
+            <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
+              Thanks, <strong className="text-navy-900">{form.fullName}</strong>. Your requirements
+              have been securely stored and assigned the unique reference number below.
             </p>
 
-            {/* Reference ID Box */}
-            <div className="mt-7 rounded-2xl border border-cyanx-400/35 bg-obsidian p-5 flex items-center justify-between gap-4">
+            <div className="mt-7 rounded-2xl border border-brand-200 bg-brand-50 p-5 flex items-center justify-between gap-4">
               <div>
-                <span className="tech-label text-[10px] text-slate-400 block mb-1">
-                  Unique Reference Number
+                <span className="tech-label text-[10px] text-brand-700 font-semibold block mb-1">
+                  Reference Number
                 </span>
-                <span className="font-mono text-2xl sm:text-3xl font-semibold text-cyanx-300 tracking-wide">
+                <span className="font-mono text-2xl sm:text-3xl font-bold text-brand-700 tracking-wide">
                   {receipt.referenceId}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={copyReference}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-charcoal-900 px-3.5 py-2.5 text-xs font-medium text-slate-200 hover:border-cyanx-400/50 hover:text-cyanx-200 transition-colors"
+                className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-white px-4 py-2 text-xs font-bold text-navy-900 hover:border-brand-400 transition-colors"
               >
-                {copiedRef ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-                {copiedRef ? 'Copied' : 'Copy'}
+                {copiedRef ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                {copiedRef ? 'Copied!' : 'Copy ID'}
               </button>
             </div>
 
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="rounded-xl border border-white/10 bg-obsidian/60 p-3.5">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                 <span className="text-slate-500 block mb-0.5">Attachments Saved</span>
-                <span className="text-slate-200 font-mono">{receipt.attachmentsSaved} file(s)</span>
+                <span className="text-navy-900 font-mono font-semibold">{receipt.attachmentsSaved} file(s)</span>
               </div>
-              <div className="rounded-xl border border-white/10 bg-obsidian/60 p-3.5">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                 <span className="text-slate-500 block mb-0.5">Email Notification</span>
-                <span className="text-slate-200 font-mono">
+                <span className="text-navy-900 font-mono font-semibold">
                   {receipt.emailStatus.configured
                     ? `Admin: ${receipt.emailStatus.adminAlert} · Client: ${receipt.emailStatus.customerAck}`
                     : 'Logged (SMTP pending config)'}
@@ -341,16 +338,10 @@ export const StartProjectPage: React.FC = () => {
               </div>
             </div>
 
-            {!receipt.emailStatus.configured && (
-              <p className="mt-4 text-xs text-amber-200/80 bg-amber-500/[0.06] border border-amber-400/20 rounded-xl px-4 py-2.5">
-                Note: Your enquiry is safely stored in SQLite. Configure SMTP variables in <code className="font-mono">.env</code> to enable automated admin alert and customer acknowledgement emails.
-              </p>
-            )}
-
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
                 to="/"
-                className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-electric-600 to-cyanx-500 px-6 py-3 text-sm font-semibold text-white"
+                className="inline-flex items-center justify-center rounded-full bg-brand-600 px-6 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700"
               >
                 Back to Homepage
               </Link>
@@ -361,39 +352,36 @@ export const StartProjectPage: React.FC = () => {
                   setFiles([]);
                   setStep(1);
                 }}
-                className="inline-flex items-center justify-center rounded-xl border border-white/15 px-5 py-3 text-sm font-medium text-slate-200 hover:border-cyanx-400/40"
+                className="inline-flex items-center justify-center rounded-full border-2 border-slate-200 px-5 py-3 text-sm font-bold text-navy-900 hover:border-brand-400"
               >
                 Submit Another Project
               </button>
             </div>
-          </div>
+          </motion.div>
         </section>
       </>
     );
   }
 
-  const inputClass =
-    'w-full rounded-xl border border-white/10 bg-obsidian/80 px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-cyanx-400/60 focus:outline-none focus:ring-1 focus:ring-cyanx-400/40 transition-colors';
-
   return (
     <>
       <SeoHead
-        title="Start a Project"
-        description="Submit your hardware prototype, Arduino/ESP32, embedded firmware, PCB, or web application requirements to NEXLAB."
+        title="Start Your Project"
+        description="Submit your Arduino, ESP32, embedded firmware, PCB, or website requirements to ProjectJuniors."
       />
 
-      <section className="relative pt-32 pb-24 overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 bg-grid-animated opacity-45" aria-hidden="true" />
+      <section className="relative bg-skywash-50 pt-32 pb-24 overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 bg-drafting-grid opacity-45" aria-hidden="true" />
         <div className="relative z-10 mx-auto max-w-4xl px-5 sm:px-6 lg:px-8">
           <SectionHeading
-            eyebrow="Start a Project"
+            eyebrow="Start Your Project"
             title="Tell us what you want to build."
-            description="Complete the 5-step engineering brief below. Your submission is validated, securely stored with file attachments, and assigned a unique reference ID."
+            description="Complete the 5-step brief below. Upload sketches or diagrams, review everything, and get an instant reference ID."
           />
 
-          {/* Stepper Bar */}
+          {/* Animated Stepper */}
           <div className="mt-9 mb-8">
-            <div className="flex items-center justify-between gap-2 overflow-x-auto pb-2">
+            <div className="flex items-center justify-between gap-2 overflow-x-auto pb-2 no-scrollbar">
               {STEP_LABELS.map((item) => {
                 const done = step > item.num;
                 const active = step === item.num;
@@ -402,167 +390,160 @@ export const StartProjectPage: React.FC = () => {
                     key={item.num}
                     type="button"
                     onClick={() => {
-                      if (item.num < step) setStep(item.num);
+                      if (item.num < step) goToStep(item.num);
                     }}
-                    className={`flex items-center gap-2 shrink-0 rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
+                    className={`flex items-center gap-2 shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
                       active
-                        ? 'text-cyanx-300 bg-cyanx-500/10 border border-cyanx-400/30'
+                        ? 'text-brand-700 bg-white border border-brand-300 shadow-sm'
                         : done
-                          ? 'text-slate-200 hover:text-cyanx-300 cursor-pointer'
-                          : 'text-slate-500 cursor-default'
+                          ? 'text-navy-900 hover:text-brand-700 cursor-pointer'
+                          : 'text-slate-400 cursor-default'
                     }`}
                   >
                     <span
-                      className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] border ${
+                      className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] font-bold transition-colors ${
                         done
-                          ? 'border-cyanx-400 bg-cyanx-400/20 text-cyanx-300'
+                          ? 'bg-brand-600 text-white'
                           : active
-                            ? 'border-cyanx-400 text-cyanx-300'
-                            : 'border-white/15 text-slate-500'
+                            ? 'bg-brand-50 text-brand-700 border border-brand-500'
+                            : 'bg-slate-200/70 text-slate-500'
                       }`}
                     >
                       {done ? <Check className="h-3.5 w-3.5" /> : item.num}
                     </span>
-                    <span className="hidden sm:inline font-medium">{item.title}</span>
+                    <span className="hidden sm:inline">{item.title}</span>
                   </button>
                 );
               })}
             </div>
-            <div className="mt-2 h-1 w-full rounded-full bg-charcoal-800 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-electric-500 to-cyanx-400 transition-all duration-300"
-                style={{ width: `${(step / 6) * 100}%` }}
+            <div className="mt-2 h-1.5 w-full rounded-full bg-brand-100 overflow-hidden">
+              <motion.div
+                className="h-full bg-brand-600 rounded-full"
+                animate={{ width: `${(step / 6) * 100}%` }}
+                transition={{ type: 'spring', stiffness: 200, damping: 24 }}
               />
             </div>
           </div>
 
-          {/* Form Card */}
-          <div className="rounded-3xl border border-white/10 bg-charcoal-900/80 backdrop-blur-md p-6 sm:p-9 shadow-2xl">
+          {/* Sliding Form Card */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-10 shadow-soft-lg overflow-hidden">
             {serverError && (
-              <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-400" />
+              <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>{serverError}</span>
               </div>
             )}
 
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={step}
-                initial={{ opacity: 0, x: 14 }}
+                initial={{ opacity: 0, x: direction * 36 }}
                 animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -14 }}
-                transition={{ duration: 0.2 }}
+                exit={{ opacity: 0, x: direction * -36 }}
+                transition={{ type: 'spring', stiffness: 260, damping: 26 }}
               >
-                {/* STEP 1 — CATEGORY */}
                 {step === 1 && (
                   <div>
-                    <p className="tech-label text-cyanx-400 mb-1">Step 01 of 05</p>
-                    <h2 className="font-display text-2xl font-semibold text-white mb-2">
+                    <p className="tech-label text-brand-700 font-semibold mb-1">Step 01 of 05</p>
+                    <h2 className="font-display text-2xl font-extrabold text-navy-900 mb-2">
                       Select a project category
                     </h2>
-                    <p className="text-sm text-slate-400 mb-6">
-                      Choose the primary area that best matches your idea.
+                    <p className="text-sm text-slate-600 mb-6">
+                      Pick the closest match — you can explain extra details in the next step.
                     </p>
-
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {PROJECT_CATEGORIES.map((cat) => {
                         const selected = form.category === cat;
                         return (
-                          <button
+                          <motion.button
                             key={cat}
                             type="button"
+                            whileTap={{ scale: 0.96 }}
                             onClick={() => updateField('category', cat)}
-                            className={`text-left rounded-xl border px-4 py-4 text-sm font-medium transition-all ${
+                            className={`text-left rounded-2xl border-2 px-4 py-4 text-sm font-bold transition-all ${
                               selected
-                                ? 'border-cyanx-400 bg-cyanx-500/15 text-cyanx-200 shadow-[0_0_20px_rgba(34,211,238,0.12)]'
-                                : 'border-white/10 bg-obsidian/70 text-slate-200 hover:border-cyanx-400/35'
+                                ? 'border-brand-600 bg-brand-50 text-brand-700 shadow-sm'
+                                : 'border-slate-200 bg-white text-navy-900 hover:border-brand-300'
                             }`}
                           >
                             {cat}
-                          </button>
+                          </motion.button>
                         );
                       })}
                     </div>
-                    {errors.category && <p className="mt-3 text-xs text-rose-400">{errors.category}</p>}
+                    {errors.category && <p className="mt-3 text-xs font-medium text-rose-600">{errors.category}</p>}
                   </div>
                 )}
 
-                {/* STEP 2 — DETAILS & FILE UPLOADS */}
                 {step === 2 && (
                   <div className="space-y-5">
                     <div>
-                      <p className="tech-label text-cyanx-400 mb-1">Step 02 of 05</p>
-                      <h2 className="font-display text-2xl font-semibold text-white">
+                      <p className="tech-label text-brand-700 font-semibold mb-1">Step 02 of 05</p>
+                      <h2 className="font-display text-2xl font-extrabold text-navy-900">
                         Project details & references
                       </h2>
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                      <label className="block text-sm font-semibold text-navy-900 mb-1.5">
                         Project title *
                       </label>
                       <input
                         type="text"
                         value={form.projectTitle}
                         onChange={(e) => updateField('projectTitle', e.target.value)}
-                        placeholder="e.g. ESP32 Smart Greenhouse Monitor with Web Dashboard"
+                        placeholder="e.g. ESP32 Smart Plant Monitor with Web Dashboard"
                         className={inputClass}
                       />
-                      {errors.projectTitle && (
-                        <p className="mt-1.5 text-xs text-rose-400">{errors.projectTitle}</p>
-                      )}
+                      {errors.projectTitle && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.projectTitle}</p>}
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                      <label className="block text-sm font-semibold text-navy-900 mb-1.5">
                         Describe your idea or requirements *
                       </label>
                       <textarea
                         rows={4}
                         value={form.description}
                         onChange={(e) => updateField('description', e.target.value)}
-                        placeholder="Share what problem you are solving, key features, constraints, or anything important..."
+                        placeholder="Tell us what problem you are solving, features needed, or any constraints..."
                         className={inputClass}
                       />
-                      {errors.description && (
-                        <p className="mt-1.5 text-xs text-rose-400">{errors.description}</p>
-                      )}
+                      {errors.description && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.description}</p>}
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                      <label className="block text-sm font-semibold text-navy-900 mb-1.5">
                         What should the final product do? *
                       </label>
                       <textarea
                         rows={3}
                         value={form.expectedOutcome}
                         onChange={(e) => updateField('expectedOutcome', e.target.value)}
-                        placeholder="e.g. Measure soil moisture, switch a pump automatically, and display live readings on mobile..."
+                        placeholder="e.g. Read sensor values, trigger a relay automatically, and show status on mobile..."
                         className={inputClass}
                       />
-                      {errors.expectedOutcome && (
-                        <p className="mt-1.5 text-xs text-rose-400">{errors.expectedOutcome}</p>
-                      )}
+                      {errors.expectedOutcome && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.expectedOutcome}</p>}
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-200 mb-2">
+                      <label className="block text-sm font-semibold text-navy-900 mb-2">
                         Do you have a circuit diagram, reference image, or existing prototype?
                       </label>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         {[
                           { val: 'yes_diagram', label: 'Yes — diagram / files' },
                           { val: 'yes_prototype', label: 'Yes — existing prototype' },
-                          { val: 'no', label: 'No — starting from scratch' },
+                          { val: 'no', label: 'No — starting fresh' },
                         ].map((opt) => (
                           <button
                             key={opt.val}
                             type="button"
                             onClick={() => updateField('hasExistingAssets', opt.val)}
-                            className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium transition-colors ${
+                            className={`rounded-xl border-2 px-3.5 py-2.5 text-xs font-bold transition-colors ${
                               form.hasExistingAssets === opt.val
-                                ? 'border-cyanx-400 bg-cyanx-500/15 text-cyanx-200'
-                                : 'border-white/10 bg-obsidian/70 text-slate-300 hover:border-white/25'
+                                ? 'border-brand-600 bg-brand-50 text-brand-700'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300'
                             }`}
                           >
                             {opt.label}
@@ -571,16 +552,13 @@ export const StartProjectPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Secure File Upload */}
                     <div>
-                      <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                      <label className="block text-sm font-semibold text-navy-900 mb-1.5">
                         Upload supporting files or images (optional · up to 5 files, 10 MB each)
                       </label>
-                      <label className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/20 bg-obsidian/60 px-6 py-7 cursor-pointer hover:border-cyanx-400/50 transition-colors">
-                        <FileUp className="h-7 w-7 text-cyanx-400 mb-2" />
-                        <span className="text-sm text-slate-200 font-medium">
-                          Click to browse files
-                        </span>
+                      <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand-200 bg-skywash-50 px-6 py-7 cursor-pointer hover:border-brand-500 transition-colors">
+                        <FileUp className="h-7 w-7 text-brand-600 mb-2" />
+                        <span className="text-sm font-bold text-navy-900">Click to browse files</span>
                         <span className="text-xs text-slate-500 mt-1 text-center">
                           PNG, JPG, PDF, SVG, ZIP, KiCad, Gerber, INO, C/C++, Python, TXT
                         </span>
@@ -592,17 +570,17 @@ export const StartProjectPage: React.FC = () => {
                           className="sr-only"
                         />
                       </label>
-                      {errors.files && <p className="mt-1.5 text-xs text-rose-400">{errors.files}</p>}
+                      {errors.files && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.files}</p>}
 
                       {files.length > 0 && (
                         <ul className="mt-3 space-y-2">
                           {files.map((file, idx) => (
                             <li
                               key={`${file.name}-${idx}`}
-                              className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-obsidian/80 px-3.5 py-2.5 text-xs"
+                              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs"
                             >
                               <div className="truncate">
-                                <span className="text-slate-200 font-medium">{file.name}</span>
+                                <span className="text-navy-900 font-semibold">{file.name}</span>
                                 <span className="text-slate-500 ml-2">
                                   ({(file.size / 1024).toFixed(0)} KB)
                                 </span>
@@ -610,7 +588,7 @@ export const StartProjectPage: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => removeFile(idx)}
-                                className="text-slate-400 hover:text-rose-400"
+                                className="text-slate-400 hover:text-rose-600"
                                 aria-label={`Remove ${file.name}`}
                               >
                                 <Trash2 className="h-4 w-4" />
@@ -623,47 +601,40 @@ export const StartProjectPage: React.FC = () => {
                   </div>
                 )}
 
-                {/* STEP 3 — REQUIREMENTS */}
                 {step === 3 && (
                   <div className="space-y-6">
                     <div>
-                      <p className="tech-label text-cyanx-400 mb-1">Step 03 of 05</p>
-                      <h2 className="font-display text-2xl font-semibold text-white">
+                      <p className="tech-label text-brand-700 font-semibold mb-1">Step 03 of 05</p>
+                      <h2 className="font-display text-2xl font-extrabold text-navy-900">
                         Project requirements
                       </h2>
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-200 mb-2">
+                      <label className="block text-sm font-semibold text-navy-900 mb-2">
                         Is this a physical hardware project or a digital project? *
                       </label>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                        {[
-                          'Physical Hardware',
-                          'Digital / Software',
-                          'Both (Hardware + Digital)',
-                        ].map((opt) => (
+                        {['Physical Hardware', 'Digital / Software', 'Both (Hardware + Digital)'].map((opt) => (
                           <button
                             key={opt}
                             type="button"
                             onClick={() => updateField('projectType', opt)}
-                            className={`rounded-xl border px-4 py-3 text-sm font-medium transition-colors ${
+                            className={`rounded-xl border-2 px-4 py-3 text-sm font-bold transition-colors ${
                               form.projectType === opt
-                                ? 'border-cyanx-400 bg-cyanx-500/15 text-cyanx-200'
-                                : 'border-white/10 bg-obsidian/70 text-slate-300 hover:border-white/25'
+                                ? 'border-brand-600 bg-brand-50 text-brand-700'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300'
                             }`}
                           >
                             {opt}
                           </button>
                         ))}
                       </div>
-                      {errors.projectType && (
-                        <p className="mt-1.5 text-xs text-rose-400">{errors.projectType}</p>
-                      )}
+                      {errors.projectType && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.projectType}</p>}
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-200 mb-2">
+                      <label className="block text-sm font-semibold text-navy-900 mb-2">
                         Do you need complete development or only a specific part? *
                       </label>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -677,24 +648,22 @@ export const StartProjectPage: React.FC = () => {
                             key={opt}
                             type="button"
                             onClick={() => updateField('scopeType', opt)}
-                            className={`text-left rounded-xl border px-4 py-3 text-sm font-medium transition-colors ${
+                            className={`text-left rounded-xl border-2 px-4 py-3 text-sm font-bold transition-colors ${
                               form.scopeType === opt
-                                ? 'border-cyanx-400 bg-cyanx-500/15 text-cyanx-200'
-                                : 'border-white/10 bg-obsidian/70 text-slate-300 hover:border-white/25'
+                                ? 'border-brand-600 bg-brand-50 text-brand-700'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300'
                             }`}
                           >
                             {opt}
                           </button>
                         ))}
                       </div>
-                      {errors.scopeType && (
-                        <p className="mt-1.5 text-xs text-rose-400">{errors.scopeType}</p>
-                      )}
+                      {errors.scopeType && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.scopeType}</p>}
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                       <div>
-                        <label className="block text-sm font-medium text-slate-200 mb-2">
+                        <label className="block text-sm font-semibold text-navy-900 mb-2">
                           Do you need components supplied?
                         </label>
                         <select
@@ -704,13 +673,13 @@ export const StartProjectPage: React.FC = () => {
                         >
                           <option value="yes">Yes — please source components</option>
                           <option value="no">No — I already have components</option>
-                          <option value="discuss">Let's discuss</option>
+                          <option value="discuss">Let&apos;s discuss</option>
                           <option value="not_applicable">Not applicable (digital only)</option>
                         </select>
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-slate-200 mb-2">
+                        <label className="block text-sm font-semibold text-navy-900 mb-2">
                           Do you require physical delivery?
                         </label>
                         <select
@@ -726,32 +695,31 @@ export const StartProjectPage: React.FC = () => {
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                      <label className="block text-sm font-semibold text-navy-900 mb-1.5">
                         Preferred technologies or components (optional)
                       </label>
                       <input
                         type="text"
                         value={form.preferredTech}
                         onChange={(e) => updateField('preferredTech', e.target.value)}
-                        placeholder="e.g. ESP32, BME280, KiCad, React, Supabase..."
+                        placeholder="e.g. Arduino Uno, ESP32, DHT22, KiCad, React..."
                         className={inputClass}
                       />
                     </div>
                   </div>
                 )}
 
-                {/* STEP 4 — BUDGET & TIMELINE */}
                 {step === 4 && (
                   <div className="space-y-6">
                     <div>
-                      <p className="tech-label text-cyanx-400 mb-1">Step 04 of 05</p>
-                      <h2 className="font-display text-2xl font-semibold text-white">
+                      <p className="tech-label text-brand-700 font-semibold mb-1">Step 04 of 05</p>
+                      <h2 className="font-display text-2xl font-extrabold text-navy-900">
                         Budget & timeline
                       </h2>
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-200 mb-2.5">
+                      <label className="block text-sm font-semibold text-navy-900 mb-2.5">
                         Estimated budget range *
                       </label>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -760,23 +728,21 @@ export const StartProjectPage: React.FC = () => {
                             key={opt}
                             type="button"
                             onClick={() => updateField('budgetRange', opt)}
-                            className={`rounded-xl border px-4 py-3 text-sm font-medium transition-colors ${
+                            className={`rounded-xl border-2 px-4 py-3 text-sm font-bold transition-colors ${
                               form.budgetRange === opt
-                                ? 'border-cyanx-400 bg-cyanx-500/15 text-cyanx-200'
-                                : 'border-white/10 bg-obsidian/70 text-slate-200 hover:border-white/25'
+                                ? 'border-brand-600 bg-brand-50 text-brand-700'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300'
                             }`}
                           >
                             {opt}
                           </button>
                         ))}
                       </div>
-                      {errors.budgetRange && (
-                        <p className="mt-1.5 text-xs text-rose-400">{errors.budgetRange}</p>
-                      )}
+                      {errors.budgetRange && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.budgetRange}</p>}
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-slate-200 mb-2.5">
+                      <label className="block text-sm font-semibold text-navy-900 mb-2.5">
                         Target timeline *
                       </label>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -785,39 +751,36 @@ export const StartProjectPage: React.FC = () => {
                             key={opt}
                             type="button"
                             onClick={() => updateField('timeline', opt)}
-                            className={`rounded-xl border px-4 py-3 text-sm font-medium transition-colors ${
+                            className={`rounded-xl border-2 px-4 py-3 text-sm font-bold transition-colors ${
                               form.timeline === opt
-                                ? 'border-cyanx-400 bg-cyanx-500/15 text-cyanx-200'
-                                : 'border-white/10 bg-obsidian/70 text-slate-200 hover:border-white/25'
+                                ? 'border-brand-600 bg-brand-50 text-brand-700'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300'
                             }`}
                           >
                             {opt}
                           </button>
                         ))}
                       </div>
-                      {errors.timeline && (
-                        <p className="mt-1.5 text-xs text-rose-400">{errors.timeline}</p>
-                      )}
+                      {errors.timeline && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.timeline}</p>}
                     </div>
                   </div>
                 )}
 
-                {/* STEP 5 — CONTACT INFO */}
                 {step === 5 && (
                   <div className="space-y-5">
                     <div>
-                      <p className="tech-label text-cyanx-400 mb-1">Step 05 of 05</p>
-                      <h2 className="font-display text-2xl font-semibold text-white">
+                      <p className="tech-label text-brand-700 font-semibold mb-1">Step 05 of 05</p>
+                      <h2 className="font-display text-2xl font-extrabold text-navy-900">
                         Contact information
                       </h2>
-                      <p className="text-sm text-slate-400 mt-1">
-                        Where should we send your proposal and acknowledgement?
+                      <p className="text-sm text-slate-600 mt-1">
+                        Where should we send your acknowledgement and proposal?
                       </p>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                        <label className="block text-sm font-semibold text-navy-900 mb-1.5">
                           Full name *
                         </label>
                         <input
@@ -827,13 +790,10 @@ export const StartProjectPage: React.FC = () => {
                           placeholder="Your name"
                           className={inputClass}
                         />
-                        {errors.fullName && (
-                          <p className="mt-1.5 text-xs text-rose-400">{errors.fullName}</p>
-                        )}
+                        {errors.fullName && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.fullName}</p>}
                       </div>
-
                       <div>
-                        <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                        <label className="block text-sm font-semibold text-navy-900 mb-1.5">
                           Email address *
                         </label>
                         <input
@@ -843,15 +803,13 @@ export const StartProjectPage: React.FC = () => {
                           placeholder="you@example.com"
                           className={inputClass}
                         />
-                        {errors.email && (
-                          <p className="mt-1.5 text-xs text-rose-400">{errors.email}</p>
-                        )}
+                        {errors.email && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.email}</p>}
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                        <label className="block text-sm font-semibold text-navy-900 mb-1.5">
                           Phone number / WhatsApp *
                         </label>
                         <input
@@ -861,20 +819,17 @@ export const StartProjectPage: React.FC = () => {
                           placeholder="+91 98765 43210"
                           className={inputClass}
                         />
-                        {errors.phone && (
-                          <p className="mt-1.5 text-xs text-rose-400">{errors.phone}</p>
-                        )}
+                        {errors.phone && <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.phone}</p>}
                       </div>
-
                       <div>
-                        <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                        <label className="block text-sm font-semibold text-navy-900 mb-1.5">
                           Organisation or institution (optional)
                         </label>
                         <input
                           type="text"
                           value={form.organization}
                           onChange={(e) => updateField('organization', e.target.value)}
-                          placeholder="College, startup, lab, or company"
+                          placeholder="College, startup, or company"
                           className={inputClass}
                         />
                       </div>
@@ -882,51 +837,39 @@ export const StartProjectPage: React.FC = () => {
                   </div>
                 )}
 
-                {/* STEP 6 — FINAL REVIEW */}
                 {step === 6 && (
                   <div className="space-y-5">
-                    <div className="flex items-center gap-2.5 text-cyanx-400">
+                    <div className="flex items-center gap-2 text-brand-700">
                       <ClipboardCheck className="h-5 w-5" />
-                      <span className="tech-label">Final Review</span>
+                      <span className="tech-label font-semibold">Final Review</span>
                     </div>
-                    <h2 className="font-display text-2xl font-semibold text-white">
-                      Confirm your project brief
+                    <h2 className="font-display text-2xl font-extrabold text-navy-900">
+                      Double-check your brief
                     </h2>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                       {[
                         ['Category', form.category],
                         ['Project Title', form.projectTitle],
                         ['Project Type', form.projectType],
-                        ['Development Scope', form.scopeType],
+                        ['Scope', form.scopeType],
                         ['Budget Range', form.budgetRange],
                         ['Timeline', form.timeline],
                         ['Contact', `${form.fullName} · ${form.phone}`],
                         ['Email', form.email],
                         ['Organisation', form.organization || 'Not specified'],
-                        ['Attachments', `${files.length} file(s) attached`],
+                        ['Attachments', `${files.length} file(s)`],
                       ].map(([label, val]) => (
-                        <div
-                          key={label}
-                          className="rounded-xl border border-white/10 bg-obsidian/70 px-4 py-3"
-                        >
-                          <span className="tech-label text-[10px] text-slate-500 block mb-1">
-                            {label}
-                          </span>
-                          <span className="text-slate-100 break-words">{val}</span>
+                        <div key={label} className="rounded-xl border border-slate-200 bg-skywash-50 px-4 py-3">
+                          <span className="tech-label text-[10px] text-slate-500 block mb-0.5">{label}</span>
+                          <span className="font-semibold text-navy-900 break-words">{val}</span>
                         </div>
                       ))}
                     </div>
-
-                    <div className="rounded-xl border border-white/10 bg-obsidian/70 px-4 py-3.5 text-sm">
-                      <span className="tech-label text-[10px] text-slate-500 block mb-1">
-                        Description & Expected Outcome
-                      </span>
-                      <p className="text-slate-200 whitespace-pre-wrap leading-relaxed mb-2">
-                        {form.description}
-                      </p>
-                      <p className="text-slate-400 text-xs">
-                        <strong className="text-slate-300">Goal:</strong> {form.expectedOutcome}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm">
+                      <span className="tech-label text-[10px] text-slate-500 block mb-1">Description</span>
+                      <p className="text-slate-700 whitespace-pre-wrap leading-relaxed mb-2">{form.description}</p>
+                      <p className="text-xs text-slate-600">
+                        <strong className="text-navy-900">Goal:</strong> {form.expectedOutcome}
                       </p>
                     </div>
                   </div>
@@ -934,33 +877,36 @@ export const StartProjectPage: React.FC = () => {
               </motion.div>
             </AnimatePresence>
 
-            {/* Navigation Buttons */}
-            <div className="mt-8 pt-6 border-t border-white/10 flex items-center justify-between gap-4">
+            <div className="mt-8 pt-6 border-t border-slate-200 flex items-center justify-between gap-4">
               <button
                 type="button"
-                onClick={() => setStep((s) => Math.max(s - 1, 1))}
+                onClick={() => goToStep(Math.max(step - 1, 1))}
                 disabled={step === 1 || submitting}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-2.5 text-sm font-medium text-slate-300 hover:border-white/30 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-2 rounded-full border-2 border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 hover:border-slate-300 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <ArrowLeft className="h-4 w-4" />
                 Back
               </button>
 
               {step < 6 ? (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ y: -2 }}
+                  whileTap={{ scale: 0.94 }}
                   onClick={handleNext}
-                  className="btn-cyber inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-electric-600 to-cyanx-500 px-6 py-2.5 text-sm font-semibold text-white"
+                  className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-7 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 transition-colors"
                 >
                   {step === 5 ? 'Review Brief' : 'Next Step'}
                   <ArrowRight className="h-4 w-4" />
-                </button>
+                </motion.button>
               ) : (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ y: -2 }}
+                  whileTap={{ scale: 0.94 }}
                   onClick={handleSubmit}
                   disabled={submitting}
-                  className="btn-cyber inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-electric-600 to-cyanx-500 px-7 py-3 text-sm font-semibold text-white disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-7 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 disabled:opacity-60"
                 >
                   {submitting ? (
                     <>
@@ -973,47 +919,47 @@ export const StartProjectPage: React.FC = () => {
                       <Send className="h-4 w-4" />
                     </>
                   )}
-                </button>
+                </motion.button>
               )}
             </div>
           </div>
 
-          {/* Enquiry Status Tracker */}
-          <div className="mt-12 rounded-2xl border border-white/10 bg-charcoal-900/60 p-6 sm:p-7">
-            <h3 className="font-display text-lg font-semibold text-white mb-1.5">
-              Already submitted an enquiry?
+          {/* Public Status Tracker */}
+          <div className="mt-10 rounded-3xl border border-slate-200 bg-white p-7 shadow-soft">
+            <h3 className="font-display text-lg font-bold text-navy-900 mb-1">
+              Track an existing enquiry
             </h3>
-            <p className="text-xs sm:text-sm text-slate-400 mb-4">
-              Enter your unique reference ID to check its current review status.
+            <p className="text-sm text-slate-600 mb-4">
+              Enter your unique reference ID (e.g. <code className="font-mono text-brand-700">PJ-2026-A1B2C</code>) to check its status.
             </p>
             <form onSubmit={handleTrack} className="flex flex-col sm:flex-row gap-3">
               <input
                 type="text"
                 value={trackInput}
                 onChange={(e) => setTrackInput(e.target.value)}
-                placeholder="e.g. NX-2026-A1B2C"
+                placeholder="PJ-2026-A1B2C"
                 className={`${inputClass} sm:max-w-xs font-mono uppercase`}
               />
               <button
                 type="submit"
                 disabled={trackLoading}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-cyanx-400/35 bg-cyanx-500/10 px-5 py-3 text-sm font-medium text-cyanx-200 hover:bg-cyanx-500/20 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-brand-200 bg-brand-50 px-6 py-3 text-sm font-bold text-brand-700 hover:bg-brand-100 disabled:opacity-50"
               >
                 {trackLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
                 Track Status
               </button>
             </form>
-            {trackError && <p className="mt-3 text-xs text-rose-400">{trackError}</p>}
+            {trackError && <p className="mt-3 text-xs font-medium text-rose-600">{trackError}</p>}
             {tracked && (
-              <div className="mt-4 rounded-xl border border-cyanx-400/25 bg-obsidian/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="mt-4 rounded-2xl border border-brand-200 bg-skywash-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <span className="font-mono text-xs text-cyanx-300">{tracked.reference_id}</span>
-                  <p className="text-sm font-medium text-white mt-0.5">{tracked.project_title}</p>
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <span className="font-mono text-xs font-bold text-brand-700">{tracked.reference_id}</span>
+                  <p className="text-sm font-bold text-navy-900 mt-0.5">{tracked.project_title}</p>
+                  <p className="text-xs text-slate-600 mt-0.5">
                     {tracked.category} · {tracked.timeline}
                   </p>
                 </div>
-                <span className="self-start sm:self-center rounded-full border border-cyanx-400/40 bg-cyanx-500/15 px-3 py-1 text-xs font-mono uppercase text-cyanx-200">
+                <span className="self-start sm:self-center rounded-full bg-brand-600 px-3.5 py-1 text-xs font-mono font-semibold uppercase text-white">
                   {tracked.status.replace('_', ' ')}
                 </span>
               </div>

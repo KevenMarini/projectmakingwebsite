@@ -7,7 +7,7 @@ interface SeoHeadProps {
 
 export const SeoHead: React.FC<SeoHeadProps> = ({ title, description }) => {
   useEffect(() => {
-    document.title = `${title} | NEXLAB`;
+    document.title = `${title} | ProjectJuniors`;
     const metaDesc = document.querySelector('meta[name="description"]');
     if (metaDesc) {
       metaDesc.setAttribute('content', description);

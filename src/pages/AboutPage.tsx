@@ -2,128 +2,128 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, CircuitBoard, Code2, Cpu, Wrench } from 'lucide-react';
 import { SectionHeading } from '../components/SectionHeading';
-import { BlueprintVisual } from '../components/BlueprintVisual';
 import { SeoHead } from '../components/SeoHead';
 
 export const AboutPage: React.FC = () => {
   return (
     <>
       <SeoHead
-        title="About NEXLAB"
-        description="Learn about NEXLAB — an independent engineering and digital development initiative focused on practical electronics, embedded systems, and modern web builds."
+        title="About ProjectJuniors"
+        description="Meet ProjectJuniors — a creative engineering workshop built by young innovators working across electronics, embedded systems, and modern web development."
       />
 
-      <section className="relative pt-32 pb-20 overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 bg-grid-animated opacity-50" aria-hidden="true" />
+      <section className="relative bg-white pt-32 pb-24 overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 bg-drafting-grid opacity-45" aria-hidden="true" />
         <div className="relative z-10 mx-auto max-w-6xl px-5 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            <div className="lg:col-span-7">
+            <div className="lg:col-span-6">
               <SectionHeading
-                eyebrow="About the Studio"
-                title="ENGINEERING IDEAS. BUILDING POSSIBILITIES."
-                description="NEXLAB is an independent engineering and technology development studio created to bridge physical hardware prototyping and modern digital software."
+                eyebrow="About ProjectJuniors"
+                title="Creative engineering built by young innovators."
+                description="ProjectJuniors is an independent engineering and digital development workshop built to turn ideas into working hardware prototypes and clean web solutions."
               />
-              <div className="mt-6 space-y-4 text-slate-300 leading-relaxed text-sm sm:text-base">
+              <div className="mt-6 space-y-4 text-slate-600 leading-relaxed text-sm sm:text-base">
                 <p>
-                  Too many great concepts stall between a sketch on paper and a working build.
-                  Whether you are a student turning a technical problem into a prototype, a startup
-                  testing an early hardware concept, a researcher building an instrumentation rig, or
-                  a small business needing a sharp web application — NEXLAB focuses on turning ideas
-                  into functional, testable systems.
+                  We love building real things that light up, move, sense, and connect. Whether you
+                  are a student bringing a project idea to life, a startup testing a prototype, a
+                  researcher wiring an instrumentation rig, or a business needing a crisp website —
+                  we make technology approachable.
                 </p>
-                <p className="text-slate-400">
-                  We do not pretend to be a massive corporation or claim inflated milestones. We are
-                  a hands-on, engineering-first initiative built around practical circuit design,
-                  experimentation, debugging, clean firmware, and responsive web development.
+                <p>
+                  No inflated claims, no confusing jargon — just honest feasibility discussions,
+                  practical electronics, clean Embedded C firmware, and modern web development.
                 </p>
               </div>
               <div className="mt-8 flex flex-wrap gap-3.5">
                 <Link
                   to="/start-project"
-                  className="btn-cyber inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-electric-600 to-cyanx-500 px-6 py-3 text-sm font-semibold text-white"
+                  className="inline-flex items-center gap-2 rounded-full bg-brand-600 px-6 py-3.5 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700"
                 >
-                  Start a Project
+                  Start Your Project
                   <ArrowUpRight className="h-4 w-4" />
                 </Link>
                 <Link
                   to="/services"
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-5 py-3 text-sm font-medium text-slate-200 hover:border-cyanx-400/40"
+                  className="inline-flex items-center gap-2 rounded-full border-2 border-slate-200 px-6 py-3 text-sm font-bold text-navy-900 hover:border-brand-400"
                 >
-                  Explore Capabilities
+                  Explore Services
                 </Link>
               </div>
             </div>
 
-            <div className="lg:col-span-5">
-              <div className="aspect-[16/12] rounded-2xl overflow-hidden border border-cyanx-400/25 shadow-2xl">
-                <BlueprintVisual kind="custom" label="INDEPENDENT STUDIO // HW + SW" />
+            <div className="lg:col-span-6">
+              <div className="overflow-hidden rounded-3xl border border-slate-200 shadow-soft-lg bg-skywash-50">
+                <img
+                  src="/images/workshop-desk.jpg"
+                  alt="ProjectJuniors electronics workshop desk"
+                  className="w-full h-auto object-cover"
+                />
               </div>
             </div>
           </div>
 
-          {/* Core Focus Cards */}
           <div className="mt-20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {[
               {
                 icon: CircuitBoard,
                 title: 'Practical Electronics',
-                text: 'Clean schematics, thoughtful power rails, protection diodes, and breadboard-to-PCB workflows.',
+                text: 'Clean schematics, breadboard testing, thoughtful power rails, and PCB layouts.',
               },
               {
                 icon: Cpu,
                 title: 'Embedded Problem-Solving',
-                text: 'Readable Embedded C/C++ firmware, reliable sensor loops, and serial/MQTT debugging.',
+                text: 'Readable Embedded C/C++ firmware, sensor loops, and serial/MQTT debugging.',
               },
               {
                 icon: Code2,
                 title: 'Modern Web Engineering',
-                text: 'Fast, responsive React + TypeScript interfaces, admin portals, and REST/database backends.',
+                text: 'Fast, responsive React + TypeScript interfaces, admin portals, and APIs.',
               },
               {
                 icon: Wrench,
                 title: 'Hands-On Iteration',
-                text: 'Testing under realistic conditions, transparent troubleshooting, and clear handoff notes.',
+                text: 'Bench verification, transparent troubleshooting, and clear handoff notes.',
               },
             ].map((card) => (
               <div
                 key={card.title}
-                className="rounded-2xl border border-white/10 bg-charcoal-900/70 p-6"
+                className="rounded-3xl border border-slate-200 bg-skywash-50 p-6"
               >
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-cyanx-400/25 bg-cyanx-500/10 text-cyanx-300 mb-4">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white border border-brand-200 text-brand-600 shadow-sm mb-4">
                   <card.icon className="h-5 w-5" />
                 </div>
-                <h3 className="font-display text-lg font-semibold text-white mb-2">{card.title}</h3>
-                <p className="text-sm text-slate-400 leading-relaxed">{card.text}</p>
+                <h3 className="font-display text-lg font-bold text-navy-900 mb-2">{card.title}</h3>
+                <p className="text-sm text-slate-600 leading-relaxed">{card.text}</p>
               </div>
             ))}
           </div>
 
-          {/* Primary Tools & Platforms */}
-          <div className="mt-16 rounded-2xl border border-white/10 bg-charcoal-900/60 p-6 sm:p-8">
-            <p className="tech-label text-[10px] text-cyanx-400 mb-3">Platforms & Toolchain</p>
-            <h2 className="font-display text-2xl font-semibold text-white mb-6">
-              Technologies we work with regularly.
+          <div className="mt-14 rounded-3xl border border-slate-200 bg-white p-8 shadow-soft">
+            <p className="tech-label text-[10px] font-semibold text-brand-700 mb-2">
+              Platforms & Toolchain
+            </p>
+            <h2 className="font-display text-2xl font-bold text-navy-900 mb-5">
+              Tools we build with regularly.
             </h2>
             <div className="flex flex-wrap gap-2.5">
               {[
-                'Arduino',
+                'Arduino Uno / Nano / Mega',
                 'ESP32 / ESP8266',
                 'KiCad PCB Design',
                 'Embedded C / C++',
                 'PlatformIO',
                 'I2C / SPI / UART',
                 'MQTT / HTTP APIs',
-                'Sensor Integration',
+                'Sensors & Actuators',
                 'Motor Control & Relays',
-                'React',
-                'TypeScript',
+                'React & TypeScript',
                 'Tailwind CSS',
                 'Node.js & Express',
                 'SQLite / Supabase',
               ].map((tech) => (
                 <span
                   key={tech}
-                  className="rounded-lg border border-white/10 bg-obsidian/70 px-3.5 py-2 text-xs font-mono text-slate-200"
+                  className="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-mono font-medium text-slate-700"
                 >
                   {tech}
                 </span>

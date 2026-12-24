@@ -1,6 +1,6 @@
-# NEXLAB — Hardware Engineering & Digital Development Studio
+# ProjectJuniors — Creative Hardware & Digital Engineering Studio
 
-> **From Concept to Creation.**
+> **Ideas. Projects. Built.**
 
 Full-stack studio website built with **React + TypeScript + Tailwind CSS + Framer Motion + Three.js + Express + SQLite (Node 22 native)**. Includes an optional Supabase schema in [`supabase/schema.sql`](supabase/schema.sql).
 
