@@ -31,7 +31,7 @@ export const ServicesPage: React.FC = () => {
         <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-6 lg:px-8">
           <SectionHeading
             eyebrow="What We Build"
-            title="School, college & small custom projects."
+            title="School, college & custom projects."
             description="Browse what we can help build — from Arduino science models and ESP32 mini-projects to simple websites and other feasible ideas."
           />
 

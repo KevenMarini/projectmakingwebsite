@@ -171,7 +171,7 @@ export const servicesData: ServiceItem[] = [
     shortDescription:
       'Have a school project, college mini-project, or unique idea outside standard categories? Share it and we will check if it is feasible.',
     fullDescription:
-      'Many great small projects sit right between hardware and software — a science exhibition demo, a mini-project sensor rig with a simple web page, or a custom hobby build. Send us the topic or rough idea and we will give you an honest feasibility check, simple build plan, and clean handoff.',
+      'Many great projects sit right between hardware and software — a science exhibition demo, a mini-project sensor rig with a web page, or a custom build. Send us the topic or rough idea and we will give you an honest feasibility check, simple build plan, and clean handoff.',
     enquiryCategory: 'Other / Custom Project',
     visualType: 'custom',
     includedItems: [

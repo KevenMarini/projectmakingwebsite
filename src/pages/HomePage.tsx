@@ -48,7 +48,7 @@ export const HomePage: React.FC = () => {
     <>
       <SeoHead
         title="Ideas. Projects. Built."
-        description="Got a school, college, or small project idea? If it's feasible, ProjectJr builds it — Arduino circuits, ESP32, sensors, robotics, and custom websites."
+        description="Got a school, college, or custom project idea? If it's feasible, ProjectJr builds it — Arduino circuits, ESP32, sensors, robotics, and custom websites."
       />
 
       {/* ===================================================================== */}
@@ -127,9 +127,9 @@ export const HomePage: React.FC = () => {
                 transition={{ duration: 0.5, delay: 0.2 }}
                 className="mt-3.5 text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl"
               >
-                We build small, working projects for school, college, exhibitions, and personal
-                ideas — from Arduino circuits and ESP32 setups to simple websites and other custom
-                builds if it&apos;s feasible.
+                We build working projects for school, college, exhibitions, and personal ideas —
+                from Arduino circuits and ESP32 setups to websites and other custom builds if
+                it&apos;s feasible.
               </motion.p>
 
               {/* Bouncy Spring CTAs */}
@@ -325,7 +325,7 @@ export const HomePage: React.FC = () => {
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
             <SectionHeading
               eyebrow="What We Build"
-              title="Small projects built cleanly and honestly."
+              title="Projects built cleanly and honestly."
               description="School science demos, college mini-projects, Arduino/ESP32 setups, and basic websites — if your idea is doable within time and parts, we'll build it."
             />
             <Link
@@ -498,9 +498,9 @@ export const HomePage: React.FC = () => {
                     School, college, or a quirky idea?
                   </h3>
                   <p className="text-sm text-slate-600 leading-relaxed mb-5">
-                    Share your assignment, science fair concept, hobby build, or small side project
-                    — even if it mixes hardware and software. We&apos;ll check if it&apos;s feasible
-                    and give you an honest plan and price.
+                    Share your assignment, science fair concept, hobby build, or side project — even
+                    if it mixes hardware and software. We&apos;ll check if it&apos;s feasible and
+                    give you an honest plan and price.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-4">
@@ -643,8 +643,8 @@ export const HomePage: React.FC = () => {
             >
               <SectionHeading
                 eyebrow="About ProjectJr"
-                title="Built for students, makers, and practical small builds."
-                description="ProjectJr focuses on small, doable projects — school models, college mini-projects, Arduino & ESP32 circuits, simple websites, and other custom builds whenever feasible."
+                title="Built for students, makers, and practical ideas."
+                description="ProjectJr focuses on doable projects — school models, college mini-projects, Arduino & ESP32 circuits, websites, and other custom builds whenever feasible."
               />
 
               <div className="mt-7 space-y-3.5">
@@ -696,7 +696,7 @@ export const HomePage: React.FC = () => {
                 Start Today
               </span>
               <h2 className="font-display text-3xl sm:text-4xl lg:text-[2.7rem] font-extrabold text-white tracking-tight leading-tight">
-                Have a school, college, or small project idea?
+                Have a school, college, or custom project idea?
               </h2>
               <p className="mt-4 text-brand-100 text-base sm:text-lg leading-relaxed">
                 Send your topic, rough sketch, or deadline through our quick 5-step form. We&apos;ll

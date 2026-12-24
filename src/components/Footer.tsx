@@ -101,7 +101,7 @@ export const Footer: React.FC = () => {
 
         <div className="mt-12 pt-6 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <p>
-            © {new Date().getFullYear()} {siteConfig.brandName}. Small Hardware, Student &amp; Web Projects.
+            © {new Date().getFullYear()} {siteConfig.brandName}. Hardware, Student &amp; Web Projects.
           </p>
           <div className="flex items-center gap-5">
             <span>Ideas. Projects. Built.</span>

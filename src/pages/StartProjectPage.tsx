@@ -376,7 +376,7 @@ export const StartProjectPage: React.FC = () => {
           <SectionHeading
             eyebrow="Start Your Project"
             title="Tell us what you need built."
-            description="Whether it's a school model, college mini-project, or another small idea — share your requirements below and we'll check feasibility, parts, and timeline."
+            description="Whether it's a school model, college mini-project, or another custom idea — share your requirements below and we'll check feasibility, parts, and timeline."
           />
 
           {/* Animated Stepper */}

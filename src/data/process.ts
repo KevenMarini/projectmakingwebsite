@@ -68,7 +68,7 @@ export const processFaqs = [
   {
     question: 'Do you take school and college projects?',
     answer:
-      'Yes! Small school science exhibition models, college mini-projects, Arduino/ESP32 setups, and simple websites are a big part of what ProjectJr builds — as long as the project is feasible within your deadline and budget.',
+      'Yes! School science exhibition models, college mini-projects, Arduino/ESP32 setups, and websites are a big part of what ProjectJr builds — as long as the project is feasible within your deadline and budget.',
   },
   {
     question: 'What if I am not sure whether my project idea is possible?',

@@ -7,7 +7,7 @@ export const siteConfig = {
   tagline: 'Ideas. Projects. Built.',
   statusText: 'Open for Project Collaborations',
   description:
-    'We build small, practical projects for school students, college students, and everyday makers — from Arduino circuits and ESP32 setups to simple websites and other ideas if feasible.',
+    'We build practical projects for school students, college students, and makers — from Arduino circuits and ESP32 setups to websites and other ideas if feasible.',
   contact: {
     email: 'hello@projectjr.example',
     whatsappNumber: '+91 00000 00000',

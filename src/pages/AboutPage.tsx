@@ -9,7 +9,7 @@ export const AboutPage: React.FC = () => {
     <>
       <SeoHead
         title="About ProjectJr"
-        description="Meet ProjectJr — a friendly workshop building small school, college, electronics, Arduino, ESP32, and web projects whenever feasible."
+        description="Meet ProjectJr — a friendly workshop building school, college, electronics, Arduino, ESP32, and web projects whenever feasible."
       />
 
       <section className="relative bg-white pt-32 pb-24 overflow-hidden">
@@ -19,13 +19,13 @@ export const AboutPage: React.FC = () => {
             <div className="lg:col-span-6">
               <SectionHeading
                 eyebrow="About ProjectJr"
-                title="Small projects for school, college, and everyday ideas."
-                description="ProjectJr is an independent workshop focused on building practical, working projects — from school science demos and college mini-projects to simple websites and custom ideas if feasible."
+                title="Projects for school, college, and custom ideas."
+                description="ProjectJr is an independent workshop focused on building practical, working projects — from school science demos and college mini-projects to websites and custom ideas if feasible."
               />
               <div className="mt-6 space-y-4 text-slate-600 leading-relaxed text-sm sm:text-base">
                 <p>
                   Whether you are a school student preparing a science exhibition model, a college
-                  student needing a working Arduino or ESP32 mini-project, or someone with a small
+                  student needing a working Arduino or ESP32 mini-project, or someone with an
                   electronics or website idea — send it our way and we&apos;ll see if we can build
                   it within your budget and timeline.
                 </p>

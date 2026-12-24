@@ -1,8 +1,8 @@
-# ProjectJr — Small Hardware, Student & Web Projects
+# ProjectJr — Hardware, Student & Web Projects
 
 > **Ideas. Projects. Built.**
 
-Full-stack website for **ProjectJr** — building small electronics, Arduino/ESP32, embedded, robotics, and web projects for school students, college students, and other feasible ideas. Built with **React + TypeScript + Tailwind CSS + Framer Motion + Express + SQLite (Node 22 native)**. Includes an optional Supabase schema in [`supabase/schema.sql`](supabase/schema.sql).
+Full-stack website for **ProjectJr** — building electronics, Arduino/ESP32, embedded, robotics, and web projects for school students, college students, and other feasible ideas. Built with **React + TypeScript + Tailwind CSS + Framer Motion + Express + SQLite (Node 22 native)**. Includes an optional Supabase schema in [`supabase/schema.sql`](supabase/schema.sql).
 
 ## Quick Start (Local Development)
 
