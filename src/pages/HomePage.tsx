@@ -198,7 +198,7 @@ export const HomePage: React.FC = () => {
             <div className="lg:col-span-6 relative min-h-[360px] sm:min-h-[450px] lg:min-h-[510px] flex items-center justify-center">
               {/* Soft sky backdrop circle */}
               <div
-                className="absolute h-[300px] w-[300px] sm:h-[420px] sm:w-[420px] rounded-full bg-gradient-to-br from-skywash-100 via-brand-50 to-white border border-brand-100/90"
+                className="pj-hero-halo absolute h-[300px] w-[300px] sm:h-[420px] sm:w-[420px] rounded-full bg-gradient-to-br from-skywash-100 via-brand-50 to-white border border-brand-100/90"
                 aria-hidden="true"
               />
 
@@ -211,7 +211,7 @@ export const HomePage: React.FC = () => {
                 mouseOffset={{ x: mouse.x * -18, y: mouse.y * -14 }}
                 className="relative z-20 w-[275px] sm:w-[370px] lg:w-[405px]"
               >
-                <div className="rounded-3xl bg-white p-2 shadow-float border border-slate-200/70">
+                <div className="pj-hw-stage rounded-3xl bg-white p-2 shadow-float border border-slate-200/70">
                   <img
                     src="/images/arduino-uno.jpg"
                     alt="Arduino Uno R3 microcontroller development board"
@@ -231,7 +231,7 @@ export const HomePage: React.FC = () => {
                 onHoverChange={setEspHovered}
                 className="hidden sm:block absolute -top-2 right-0 lg:-right-2 z-30 w-[160px] lg:w-[190px]"
               >
-                <div className="relative rounded-2xl bg-white p-1.5 shadow-float border border-slate-200/80">
+                <div className="pj-hw-stage relative rounded-2xl bg-white p-1.5 shadow-float border border-slate-200/80">
                   <img
                     src="/images/esp32-board.jpg"
                     alt="ESP32 Wi-Fi and Bluetooth development board"
@@ -258,7 +258,7 @@ export const HomePage: React.FC = () => {
                 mouseOffset={{ x: mouse.x * 14, y: mouse.y * -12 }}
                 className="hidden sm:block absolute -bottom-3 left-0 lg:left-2 z-30 w-[165px] lg:w-[195px]"
               >
-                <div className="rounded-2xl bg-white p-1.5 shadow-float border border-slate-200/80">
+                <div className="pj-hw-stage rounded-2xl bg-white p-1.5 shadow-float border border-slate-200/80">
                   <img
                     src="/images/breadboard.jpg"
                     alt="White solderless breadboard with jumper wires and LEDs"
@@ -382,7 +382,7 @@ export const HomePage: React.FC = () => {
                   <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
                 </Link>
               </div>
-              <div className="sm:col-span-5 relative bg-skywash-50 flex flex-col items-center justify-center p-5 gap-2 border-t sm:border-t-0 sm:border-l border-slate-100">
+              <div className="pj-hw-stage sm:col-span-5 relative bg-skywash-50 flex flex-col items-center justify-center p-5 gap-2 border-t sm:border-t-0 sm:border-l border-slate-100">
                 <img
                   src="/images/arduino-uno.jpg"
                   alt="Arduino Uno hardware prototype"
@@ -426,13 +426,13 @@ export const HomePage: React.FC = () => {
                 </p>
               </div>
 
-              <div className="my-3 rounded-2xl bg-white p-3 shadow-lg flex items-center justify-center relative">
+              <div className="pj-hw-stage my-3 rounded-2xl bg-white p-3 shadow-lg flex items-center justify-center relative">
                 <img
                   src="/images/esp32-board.jpg"
                   alt="ESP32 connected IoT module"
                   className="h-32 w-auto object-contain mix-blend-multiply transition-transform duration-500 group-hover:scale-105"
                 />
-                <span className="absolute top-2.5 right-2.5 rounded-full bg-brand-50 border border-brand-200 px-2 py-0.5 text-[10px] font-mono font-semibold text-brand-700">
+                <span className="pj-hw-badge absolute top-2.5 right-2.5 rounded-full bg-brand-50 border border-brand-200 px-2 py-0.5 text-[10px] font-mono font-semibold text-brand-700">
                   Wi-Fi + BLE
                 </span>
               </div>

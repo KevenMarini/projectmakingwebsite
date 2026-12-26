@@ -381,6 +381,65 @@ html.dark .fill-skywash-50 {
   fill: #0b1120 !important;
 }
 
+/* Light-band hex backgrounds & wave dividers in dark mode */
+html.dark .bg-\[\#f0f7ff\] {
+  background-color: #0d1526 !important;
+}
+html.dark .bg-\[\#f4f6fa\] {
+  background-color: #0e1628 !important;
+}
+html.dark .pj-divider[data-top='#ffffff'] {
+  background-color: #090d16 !important;
+}
+html.dark .pj-divider[data-top='#f0f7ff'] {
+  background-color: #0d1526 !important;
+}
+html.dark .pj-divider[data-top='#f4f6fa'] {
+  background-color: #0e1628 !important;
+}
+html.dark .pj-divider[data-bottom='#ffffff'] .pj-divider-fill {
+  fill: #090d16 !important;
+}
+html.dark .pj-divider[data-bottom='#f0f7ff'] .pj-divider-fill {
+  fill: #0d1526 !important;
+}
+html.dark .pj-divider[data-bottom='#f4f6fa'] .pj-divider-fill {
+  fill: #0e1628 !important;
+}
+
+/* Hero glowing halo replaces glaring white disk in dark mode */
+html.dark .pj-hero-halo {
+  background: radial-gradient(circle at 35% 35%, rgba(59, 130, 246, 0.28), rgba(15, 23, 42, 0.85) 68%, rgba(9, 13, 22, 0.95) 100%) !important;
+  border-color: rgba(96, 165, 250, 0.28) !important;
+  box-shadow: 0 0 90px -10px rgba(37, 99, 235, 0.35), inset 0 0 60px rgba(37, 99, 235, 0.14) !important;
+}
+
+/* Studio-white hardware photo frames so white-bg Arduino/ESP32/breadboard photos stay crisp & vibrant in dark mode */
+html.dark .pj-hw-stage {
+  background-color: #f8fafc !important;
+  border-color: rgba(148, 163, 184, 0.3) !important;
+  box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+}
+html.dark .pj-hw-stage .pj-hw-badge {
+  background-color: #eff6ff !important;
+  border-color: #bfdbfe !important;
+  color: #1d4ed8 !important;
+}
+
+/* Soft hero blur orbs tuned for dark mode */
+html.dark .bg-brand-100\/60 {
+  background-color: rgba(37, 99, 235, 0.18) !important;
+}
+html.dark .bg-sky-100\/60 {
+  background-color: rgba(14, 165, 233, 0.14) !important;
+}
+
+/* Keep solid dark/brand buttons sharp */
+html.dark .bg-white.rounded-full,
+html.dark .bg-white.rounded-xl {
+  background-color: #151e30 !important;
+}
+
 /* Soft shadows deepened slightly on dark canvas */
 html.dark .shadow-soft,
 html.dark .shadow-soft-lg {

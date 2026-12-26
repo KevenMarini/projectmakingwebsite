@@ -18,7 +18,9 @@ export const SectionDivider: React.FC<DividerProps> = ({
 }) => {
   return (
     <div
-      className="relative w-full overflow-hidden leading-none pointer-events-none select-none -my-px"
+      data-top={topColor}
+      data-bottom={bottomColor}
+      className="pj-divider relative w-full overflow-hidden leading-none pointer-events-none select-none -my-px"
       style={{ backgroundColor: topColor }}
       aria-hidden="true"
     >
@@ -31,16 +33,18 @@ export const SectionDivider: React.FC<DividerProps> = ({
           <path
             d="M0,44 C360,8 1080,68 1440,22 L1440,64 L0,64 Z"
             fill={bottomColor}
+            className="pj-divider-fill"
           />
         )}
         {variant === 'wave' && (
           <path
             d="M0,32 C240,64 480,0 720,32 C960,64 1200,4 1440,30 L1440,64 L0,64 Z"
             fill={bottomColor}
+            className="pj-divider-fill"
           />
         )}
         {variant === 'angle' && (
-          <polygon points="0,56 1440,6 1440,64 0,64" fill={bottomColor} />
+          <polygon points="0,56 1440,6 1440,64 0,64" fill={bottomColor} className="pj-divider-fill" />
         )}
       </svg>
     </div>
