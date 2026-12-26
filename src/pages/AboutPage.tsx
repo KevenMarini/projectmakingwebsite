@@ -20,9 +20,15 @@ export const AboutPage: React.FC = () => {
               <SectionHeading
                 eyebrow="About ProjectJr"
                 title="Projects for school, college, and custom ideas."
-                description="ProjectJr is an independent workshop focused on building practical, working projects — from school science demos and college mini-projects to websites and custom ideas if feasible."
+                description="ProjectJr is run by a bunch of jobless engineering students with way too much free time and a love for building — taking on school demos, college mini-projects, websites, and custom ideas whenever feasible."
               />
               <div className="mt-6 space-y-4 text-slate-600 leading-relaxed text-sm sm:text-base">
+                <p>
+                  We&apos;re basically a set of jobless engineering students who&apos;d rather be
+                  wiring sensors, flashing ESP32 boards, and fixing bugs than just scrolling all
+                  day. No big corporate office or fancy buzzwords — just people who genuinely enjoy
+                  making things work.
+                </p>
                 <p>
                   Whether you are a school student preparing a science exhibition model, a college
                   student needing a working Arduino or ESP32 mini-project, or someone with an

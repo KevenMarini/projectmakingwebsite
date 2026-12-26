@@ -132,9 +132,9 @@ export const HomePage: React.FC = () => {
                 transition={{ duration: 0.5, delay: 0.2 }}
                 className="mt-3.5 text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl"
               >
-                We build working projects for school, college, exhibitions, and personal ideas —
-                from Arduino circuits and ESP32 setups to websites and other custom builds if
-                it&apos;s feasible.
+                We&apos;re a bunch of jobless engineering students turning free time into working
+                projects — for school, college, exhibitions, and personal ideas, from Arduino and
+                ESP32 setups to websites and other custom builds if it&apos;s feasible.
               </motion.p>
 
               {/* Bouncy Spring CTAs */}
@@ -649,7 +649,7 @@ export const HomePage: React.FC = () => {
               <SectionHeading
                 eyebrow="About ProjectJr"
                 title="Built for students, makers, and practical ideas."
-                description="ProjectJr focuses on doable projects — school models, college mini-projects, Arduino & ESP32 circuits, websites, and other custom builds whenever feasible."
+                description="Run by a set of jobless engineering students who love tinkering, soldering, and debugging — ProjectJr focuses on doable school models, college mini-projects, Arduino & ESP32 circuits, websites, and custom builds whenever feasible."
               />
 
               <div className="mt-7 space-y-3.5">

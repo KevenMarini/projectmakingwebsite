@@ -12,7 +12,7 @@ export const siteConfig = {
   // Override anytime by setting VITE_ADMIN_PATH in your build environment.
   adminPath: customAdminPath && customAdminPath.startsWith('/') ? customAdminPath : '/ops-pj-ctrl-9x7k2m',
   description:
-    'We build practical projects for school students, college students, and makers — from Arduino circuits and ESP32 setups to websites and other ideas if feasible.',
+    'A bunch of jobless engineering students turning free time into working projects — from school and college builds to Arduino circuits, ESP32 setups, websites, and other ideas if feasible.',
   contact: {
     email: 'hello@projectjr.example',
     whatsappNumber: '+91 00000 00000',
