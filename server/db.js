@@ -187,6 +187,7 @@ ensureColumn('enquiries', 'passed_on_by', "TEXT DEFAULT ''");
 ensureColumn('enquiries', 'assigned_manager_id', 'INTEGER');
 ensureColumn('enquiries', 'assigned_manager_username', "TEXT DEFAULT ''");
 ensureColumn('enquiries', 'assigned_manager_name', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'drive_link', "TEXT DEFAULT ''");
 
 ensureColumn('admins', 'institution_kind', "TEXT DEFAULT ''");
 ensureColumn('admins', 'institution_id', 'INTEGER');

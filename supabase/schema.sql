@@ -73,6 +73,7 @@ create table if not exists public.enquiries (
   assigned_manager_id bigint references public.admins(id) on delete set null,
   assigned_manager_username text default '',
   assigned_manager_name text default '',
+  drive_link text default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -171,5 +172,5 @@ alter table public.contact_numbers enable row level security;
 
 -- 9. Private Storage Bucket for Uploaded Project Sketches & Files (10 MB per file limit)
 insert into storage.buckets (id, name, public, file_size_limit)
-values ('projectjr-attachments', 'projectjr-attachments', false, 10485760)
+values ('projectjr-attachments', 'projectjr-attachments', false, 2097152)
 on conflict (id) do nothing;

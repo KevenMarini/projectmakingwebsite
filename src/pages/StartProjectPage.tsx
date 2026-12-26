@@ -82,6 +82,7 @@ interface FormState {
   institutionId: string;
   areaId: string;
   areaName: string;
+  driveLink: string;
 }
 
 interface SubmissionReceipt {
@@ -172,6 +173,7 @@ export const StartProjectPage: React.FC = () => {
     institutionId: '',
     areaId: '',
     areaName: '',
+    driveLink: '',
   });
 
   const updateField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
@@ -194,11 +196,11 @@ export const StartProjectPage: React.FC = () => {
       return next;
     });
     const combined = [...files, ...chosen].slice(0, 5);
-    const oversized = combined.find((f) => f.size > 10 * 1024 * 1024);
+    const oversized = combined.find((f) => f.size > 2 * 1024 * 1024);
     if (oversized) {
       setErrors((prev) => ({
         ...prev,
-        files: `"${oversized.name}" exceeds the 10 MB per-file limit.`,
+        files: `"${oversized.name}" exceeds the 2 MB per-file limit. For larger files, paste a Google Drive link below instead.`,
       }));
       return;
     }
@@ -217,6 +219,17 @@ export const StartProjectPage: React.FC = () => {
       if (form.projectTitle.trim().length < 3) next.projectTitle = 'Enter a short project title (at least 3 characters).';
       if (form.description.trim().length < 15) next.description = 'Describe your idea in at least 15 characters.';
       if (form.expectedOutcome.trim().length < 5) next.expectedOutcome = 'Explain what the final product should do.';
+      const rawLink = form.driveLink.trim();
+      if (rawLink) {
+        try {
+          const parsed = new URL(rawLink);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            next.driveLink = 'Link must start with https:// or http://';
+          }
+        } catch {
+          next.driveLink = 'Please enter a valid Google Drive or cloud URL (e.g. https://drive.google.com/...).';
+        }
+      }
     }
     if (targetStep === 3) {
       if (!form.projectType) next.projectType = 'Select hardware, digital, or hybrid.';
@@ -619,13 +632,13 @@ export const StartProjectPage: React.FC = () => {
 
                     <div>
                       <label className="block text-sm font-semibold text-navy-900 mb-1.5">
-                        Upload supporting files or images (optional · up to 5 files, 10 MB each)
+                        Upload supporting files or images (optional · up to 5 files, 2 MB each)
                       </label>
                       <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand-200 bg-skywash-50 px-6 py-7 cursor-pointer hover:border-brand-500 transition-colors">
                         <FileUp className="h-7 w-7 text-brand-600 mb-2" />
                         <span className="text-sm font-bold text-navy-900">Click to browse files</span>
                         <span className="text-xs text-slate-500 mt-1 text-center">
-                          PNG, JPG, PDF, SVG, ZIP, KiCad, Gerber, INO, C/C++, Python, TXT
+                          Max <strong>2 MB per file</strong> · PNG, JPG, PDF, SVG, ZIP, KiCad, Gerber, INO, C/C++, Python, TXT
                         </span>
                         <input
                           type="file"
@@ -662,6 +675,25 @@ export const StartProjectPage: React.FC = () => {
                           ))}
                         </ul>
                       )}
+
+                      <div className="mt-4 pt-4 border-t border-slate-100">
+                        <label className="block text-sm font-semibold text-navy-900 mb-1">
+                          Or share a Google Drive / Cloud link (optional)
+                        </label>
+                        <p className="text-xs text-slate-500 mb-2">
+                          Files larger than 2 MB? Upload them to Google Drive, OneDrive, or GitHub and paste the share link below (set access to &ldquo;Anyone with the link&rdquo;).
+                        </p>
+                        <input
+                          type="url"
+                          value={form.driveLink}
+                          onChange={(e) => updateField('driveLink', e.target.value)}
+                          placeholder="https://drive.google.com/drive/folders/..."
+                          className={inputClass}
+                        />
+                        {errors.driveLink && (
+                          <p className="mt-1.5 text-xs font-medium text-rose-600">{errors.driveLink}</p>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1037,6 +1069,7 @@ export const StartProjectPage: React.FC = () => {
                         ['Email', form.email],
                         ['Organisation', form.organization || 'Not specified'],
                         ['Attachments', `${files.length} file(s)`],
+                        ...(form.driveLink.trim() ? [['Drive / Cloud Link', form.driveLink.trim()]] : []),
                       ].map(([label, val]) => (
                         <div key={label} className="rounded-xl border border-slate-200 bg-skywash-50 px-4 py-3">
                           <span className="tech-label text-[10px] text-slate-500 block mb-0.5">{label}</span>

@@ -4,10 +4,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { siteConfig } from '../config/site';
 import { BrandLogo } from './BrandLogo';
+import { ThemeToggle, useTheme } from './ThemeToggle';
 
 export const Navbar: React.FC = () => {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { dark, toggle: toggleTheme } = useTheme();
   const location = useLocation();
 
   useEffect(() => {
@@ -61,8 +63,9 @@ export const Navbar: React.FC = () => {
           })}
         </nav>
 
-        {/* Primary CTA + Mobile Toggle */}
-        <div className="flex items-center gap-3">
+        {/* Primary CTA + Theme Toggle + Mobile Toggle */}
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <ThemeToggle dark={dark} onToggle={toggleTheme} compact />
           <motion.div
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.94, y: 1 }}
@@ -117,13 +120,16 @@ export const Navbar: React.FC = () => {
                   {item.label}
                 </NavLink>
               ))}
-              <Link
-                to="/start-project"
-                className="mt-3 inline-flex items-center justify-center gap-2 rounded-full bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-blue-glow"
-              >
-                Start Your Project
-                <ArrowUpRight className="h-4 w-4" />
-              </Link>
+              <div className="mt-3 flex items-center gap-2.5">
+                <Link
+                  to="/start-project"
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-full bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-blue-glow"
+                >
+                  Start Your Project
+                  <ArrowUpRight className="h-4 w-4" />
+                </Link>
+                <ThemeToggle dark={dark} onToggle={toggleTheme} />
+              </div>
             </div>
           </motion.nav>
         )}

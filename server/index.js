@@ -69,9 +69,11 @@ const ALLOWED_EXTENSIONS = new Set([
   '.kicad_pcb', '.kicad_sch', '.gbr', '.ger',
 ]);
 
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB per file
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024, files: 5 },
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 5 },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname || '').toLowerCase();
     if (!ALLOWED_EXTENSIONS.has(ext)) {
@@ -80,6 +82,20 @@ const upload = multer({
     return cb(null, true);
   },
 });
+
+function sanitizeHttpUrl(raw = '') {
+  const trimmed = cleanText(raw, 500);
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 const enquiryLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -256,6 +272,11 @@ app.get(
 app.post('/api/enquiries', enquiryLimiter, (req, res) => {
   upload.array('attachments', 5)(req, res, async (uploadErr) => {
     if (uploadErr) {
+      if (uploadErr.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({
+          error: 'Each file must be 2 MB or smaller. For larger files, paste a Google Drive link below instead.',
+        });
+      }
       return res.status(400).json({ error: uploadErr.message || 'Attachment upload failed.' });
     }
 
@@ -263,6 +284,7 @@ app.post('/api/enquiries', enquiryLimiter, (req, res) => {
 
     try {
       const body = req.body || {};
+      const parsedDriveLink = sanitizeHttpUrl(body.driveLink);
       const payload = {
         category: cleanText(body.category, 120),
         project_title: cleanText(body.projectTitle, 160),
@@ -284,9 +306,13 @@ app.post('/api/enquiries', enquiryLimiter, (req, res) => {
         institution_id: body.institutionId ? Number(body.institutionId) || null : null,
         area_id: body.areaId ? Number(body.areaId) || null : null,
         area_name: cleanText(body.areaName, 120),
+        drive_link: parsedDriveLink || '',
       };
 
       const errors = {};
+      if (parsedDriveLink === null) {
+        errors.driveLink = 'Please enter a valid link starting with https:// or http://';
+      }
       if (!payload.category) errors.category = 'Please select a project category.';
       if (payload.project_title.length < 3) errors.projectTitle = 'Please provide a descriptive project title.';
       if (payload.description.length < 15) errors.description = 'Please describe your project idea (at least 15 characters).';
@@ -1040,7 +1066,8 @@ app.patch(
       req.body?.expectedOutcome !== undefined ||
       req.body?.category !== undefined ||
       req.body?.budgetRange !== undefined ||
-      req.body?.timeline !== undefined;
+      req.body?.timeline !== undefined ||
+      req.body?.driveLink !== undefined;
 
     if (hasDetailEdits && !isPrivileged) {
       return res.status(403).json({ error: 'Only Main Admin or Manager Admin can edit customer or project details.' });
@@ -1077,6 +1104,11 @@ app.patch(
       if (req.body?.expectedOutcome !== undefined) patch.expected_outcome = cleanText(req.body.expectedOutcome, 2500);
       if (req.body?.budgetRange !== undefined) patch.budget_range = cleanText(req.body.budgetRange, 80);
       if (req.body?.timeline !== undefined) patch.timeline = cleanText(req.body.timeline, 80);
+      if (req.body?.driveLink !== undefined) {
+        const cleaned = sanitizeHttpUrl(req.body.driveLink);
+        if (cleaned === null) return res.status(400).json({ error: 'Drive link must start with https:// or http://' });
+        patch.drive_link = cleaned;
+      }
     }
 
     await store.updateEnquiry(id, patch);

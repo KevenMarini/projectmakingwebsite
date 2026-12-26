@@ -13,6 +13,13 @@
       content="ProjectJr, school science projects, college mini projects, Arduino projects, ESP32, robotics projects, IoT projects, student websites, custom projects"
     />
     <meta name="theme-color" content="#2563eb" />
+    <script>
+      try {
+        if (localStorage.getItem('pj_theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    </script>
 
     <!-- Open Graph / Social Sharing -->
     <meta property="og:type" content="website" />

@@ -181,6 +181,7 @@ interface EnquiryRecord {
   institution_id?: number | null;
   area_id?: number | null;
   area_name?: string;
+  drive_link?: string;
   passed_on?: boolean | number;
   match_tier?: 'both' | 'institution' | 'area' | '';
   my_match_tier?: 'both' | 'institution' | 'area' | '';
@@ -308,6 +309,7 @@ export const AdminPage: React.FC = () => {
     expectedOutcome: '',
     budgetRange: '',
     timeline: '',
+    driveLink: '',
   });
 
   // Main admin: Schools, Colleges & Areas tab
@@ -455,6 +457,7 @@ export const AdminPage: React.FC = () => {
       expectedOutcome: selected.expected_outcome || '',
       budgetRange: selected.budget_range || '',
       timeline: selected.timeline || '',
+      driveLink: selected.drive_link || '',
     });
     if (selected.bill) {
       setBillItems(selected.bill.items.length > 0 ? selected.bill.items : [{ label: '', amount: 0 }]);
@@ -1503,6 +1506,7 @@ export const AdminPage: React.FC = () => {
                                 <input type="text" value={detailDraft.category} onChange={(e) => setDetailDraft((d) => ({ ...d, category: e.target.value }))} placeholder="Category" className={fieldCls} />
                                 <input type="text" value={detailDraft.budgetRange} onChange={(e) => setDetailDraft((d) => ({ ...d, budgetRange: e.target.value }))} placeholder="Budget Range" className={fieldCls} />
                                 <input type="text" value={detailDraft.timeline} onChange={(e) => setDetailDraft((d) => ({ ...d, timeline: e.target.value }))} placeholder="Timeline" className={fieldCls} />
+                                <input type="url" value={detailDraft.driveLink} onChange={(e) => setDetailDraft((d) => ({ ...d, driveLink: e.target.value }))} placeholder="Google Drive / Cloud Link (optional)" className={`${fieldCls} sm:col-span-2`} />
                               </div>
                               <textarea rows={3} value={detailDraft.description} onChange={(e) => setDetailDraft((d) => ({ ...d, description: e.target.value }))} placeholder="Project Description" className={fieldCls} />
                               <textarea rows={2} value={detailDraft.expectedOutcome} onChange={(e) => setDetailDraft((d) => ({ ...d, expectedOutcome: e.target.value }))} placeholder="Expected Outcome" className={fieldCls} />
@@ -1861,6 +1865,22 @@ export const AdminPage: React.FC = () => {
                                   {att.original_name}
                                 </button>
                               ))}
+                            </div>
+                          )}
+                          {selected.drive_link && (
+                            <div className="mt-4 pt-3 border-t border-slate-100">
+                              <p className="tech-label text-[10px] font-semibold text-slate-500 mb-2">
+                                Google Drive / Cloud Link
+                              </p>
+                              <a
+                                href={selected.drive_link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 break-all"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                                Open Shared Link
+                              </a>
                             </div>
                           )}
                         </div>
