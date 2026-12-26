@@ -484,13 +484,12 @@ function doesAdminMatchArea(admin, enquiry) {
 }
 
 /**
- * TIERED STRICT MATCHING:
- *   Tier 1: Sub-admins whose assigned School / College matches this enquiry.
- *           While ANY school/college-matched sub-admin hasn't rejected yet,
- *           ONLY those sub-admins see it (area-only sub-admins wait!).
- *   Tier 2: Once no unrejected school/college match exists, fall back to
- *           sub-admins whose assigned Area matches this enquiry.
- *   Tier 3: Once all matched sub-admins reject (or zero match), open to All Available.
+ * SIMULTANEOUS STRICT MATCHING:
+ *   Finds ALL active sub-admins who match EITHER:
+ *     - the enquiry's School / College (by ID or normalized name), OR
+ *     - the enquiry's Area / Locality (by ID or normalized name).
+ *   Both sets are shown AT THE SAME TIME in "For You (Matched)".
+ *   Stays hidden from "All Available" until EVERY matching sub-admin rejects it.
  */
 function computeMatchState(row, subAdmins, extraRejected = []) {
   const rejectedSet = new Set([...getRejectedUsernames(row), ...extraRejected.map((u) => String(u).toLowerCase())]);
@@ -502,10 +501,16 @@ function computeMatchState(row, subAdmins, extraRejected = []) {
   const activeInstMatches = instMatches.filter(isUnrejected);
   const activeAreaMatches = areaMatches.filter(isUnrejected);
 
+  // Deduplicated union of BOTH school/college matches AND area matches simultaneously
+  const unionMap = new Map();
+  for (const a of activeInstMatches) unionMap.set(Number(a.id), a);
+  for (const a of activeAreaMatches) unionMap.set(Number(a.id), a);
+  const activeMatchedAdmins = Array.from(unionMap.values());
+
   const ps = getPoolStatus(row);
   const passedOn = Boolean(row.passed_on);
 
-  if (ps !== 'available' || passedOn) {
+  if (ps !== 'available' || passedOn || activeMatchedAdmins.length === 0) {
     return {
       ps,
       matchTier: '',
@@ -516,33 +521,15 @@ function computeMatchState(row, subAdmins, extraRejected = []) {
     };
   }
 
-  if (activeInstMatches.length > 0) {
-    return {
-      ps,
-      matchTier: 'institution',
-      activeMatchedAdmins: activeInstMatches,
-      isRestrictedToMatched: true,
-      activeInstMatches,
-      activeAreaMatches,
-    };
-  }
-
-  if (activeAreaMatches.length > 0) {
-    return {
-      ps,
-      matchTier: 'area',
-      activeMatchedAdmins: activeAreaMatches,
-      isRestrictedToMatched: true,
-      activeInstMatches,
-      activeAreaMatches,
-    };
-  }
+  const hasInst = activeInstMatches.length > 0;
+  const hasArea = activeAreaMatches.length > 0;
+  const matchTier = hasInst && hasArea ? 'both' : hasInst ? 'institution' : 'area';
 
   return {
     ps,
-    matchTier: '',
-    activeMatchedAdmins: [],
-    isRestrictedToMatched: false,
+    matchTier,
+    activeMatchedAdmins,
+    isRestrictedToMatched: true,
     activeInstMatches,
     activeAreaMatches,
   };
@@ -737,7 +724,7 @@ app.post(
       target: project.reference_id,
       details: openToAll
         ? 'All matched sub-admins rejected — now open in All Available'
-        : `Rejected; reserved for ${afterState.activeMatchedAdmins.length} ${nextTier === 'institution' ? 'school/college' : 'area'}-matched sub-admin(s)`,
+        : `Rejected; still reserved for ${afterState.activeMatchedAdmins.length} matching sub-admin(s)`,
     });
 
     return res.json({

@@ -182,7 +182,7 @@ interface EnquiryRecord {
   area_id?: number | null;
   area_name?: string;
   passed_on?: boolean | number;
-  match_tier?: 'institution' | 'area' | '';
+  match_tier?: 'both' | 'institution' | 'area' | '';
   matched_admin_names?: string[];
   is_matched_queue?: boolean;
   assigned_manager_display?: string;
@@ -752,9 +752,7 @@ export const AdminPage: React.FC = () => {
       notify(
         data.openToAll
           ? `${proj.reference_id} moved to All Available for every sub-admin.`
-          : data.nextTier === 'area'
-            ? `Rejected ${proj.reference_id}. Passed to ${data.remainingMatched} area-matched sub-admin(s).`
-            : `Rejected ${proj.reference_id}. Still reserved for ${data.remainingMatched} other matching sub-admin(s).`
+          : `Rejected ${proj.reference_id}. Still reserved for ${data.remainingMatched} other matching sub-admin(s).`
       );
       setSelectedId(null);
       await fetchEnquiries(poolView, filterStatus);
@@ -840,8 +838,10 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const toggleId = (list: number[], id: number) =>
-    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+  const toggleId = (list: number[], id: number) => {
+    const num = Number(id);
+    return list.includes(num) ? list.filter((x) => x !== num) : [...list, num];
+  };
 
   const startEditAdmin = (adm: AdminUser) => {
     setEditingAdminId(adm.id);
@@ -1293,7 +1293,11 @@ export const AdminPage: React.FC = () => {
                             {item.is_matched_queue && (
                               <span className="rounded-full bg-brand-50 border border-brand-200 px-2 py-0.5 text-[10px] font-semibold text-brand-700 inline-flex items-center gap-1">
                                 <Sparkles className="h-2.5 w-2.5" />
-                                {item.match_tier === 'institution' ? 'School/College Match' : 'Area Match'}
+                                {item.match_tier === 'both'
+                                  ? 'School/College & Area Match'
+                                  : item.match_tier === 'institution'
+                                    ? 'School/College Match'
+                                    : 'Area Match'}
                               </span>
                             )}
                             {isPrivileged && item.assigned_manager_display && (
@@ -1323,18 +1327,18 @@ export const AdminPage: React.FC = () => {
                               {selected.pool_status === 'dropped'
                                 ? 'Dropped Project Available'
                                 : selected.is_matched_queue
-                                  ? selected.match_tier === 'institution'
-                                    ? 'Matched to School / College'
-                                    : 'Matched to Area / Locality'
+                                  ? selected.match_tier === 'both'
+                                    ? 'Matched by School / College & Area'
+                                    : selected.match_tier === 'institution'
+                                      ? 'Matched by School / College'
+                                      : 'Matched by Area / Locality'
                                   : 'New Project Available'}
                             </p>
                             <p className="text-sm font-bold text-navy-900">
                               {selected.pool_status === 'dropped'
                                 ? `Dropped by @${selected.dropped_by_username}${selected.dropped_reason ? ` — "${selected.dropped_reason}"` : ''}`
                                 : selected.is_matched_queue
-                                  ? selected.match_tier === 'institution'
-                                    ? 'Reserved for matching School/College sub-admin(s) first. Accept it, or Reject to pass it on.'
-                                    : 'Reserved for matching Area sub-admin(s) first. Accept it, or Reject to pass it on.'
+                                  ? 'Visible simultaneously to all sub-admins matching by School/College or Area. Accept it, or Reject to pass it on.'
                                   : 'Review the brief below and accept it to move it into your private My Projects list.'}
                             </p>
                             {isPrivileged && selected.is_matched_queue && selected.matched_admin_names && selected.matched_admin_names.length > 0 && (
