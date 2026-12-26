@@ -54,7 +54,7 @@ export const HomePage: React.FC = () => {
       {/* ===================================================================== */}
       {/* 1. ASYMMETRIC EDITORIAL HERO — WHITE + FLOATING REAL ELECTRONICS      */}
       {/* ===================================================================== */}
-      <section className="relative bg-white pt-28 sm:pt-32 lg:pt-36 pb-16 sm:pb-24 overflow-hidden">
+      <section className="pj-hero-bg relative bg-white pt-28 sm:pt-32 lg:pt-36 pb-16 sm:pb-24 overflow-hidden">
         {/* Subtle drafting grid & soft blue wash */}
         <div className="pointer-events-none absolute inset-0 bg-drafting-grid opacity-70" aria-hidden="true" />
         <div
@@ -215,7 +215,7 @@ export const HomePage: React.FC = () => {
                   <img
                     src="/images/arduino-uno.jpg"
                     alt="Arduino Uno R3 microcontroller development board"
-                    className="w-full h-auto rounded-2xl object-contain mix-blend-multiply"
+                    className="pj-hw-img w-full h-auto rounded-2xl object-contain mix-blend-multiply"
                   />
                 </div>
               </FloatingItem>
@@ -235,7 +235,7 @@ export const HomePage: React.FC = () => {
                   <img
                     src="/images/esp32-board.jpg"
                     alt="ESP32 Wi-Fi and Bluetooth development board"
-                    className="w-full h-auto rounded-xl object-contain mix-blend-multiply"
+                    className="pj-hw-img w-full h-auto rounded-xl object-contain mix-blend-multiply"
                   />
                   {/* Wi-Fi pulse badge on hover */}
                   <div
@@ -262,7 +262,7 @@ export const HomePage: React.FC = () => {
                   <img
                     src="/images/breadboard.jpg"
                     alt="White solderless breadboard with jumper wires and LEDs"
-                    className="w-full h-auto rounded-xl object-contain mix-blend-multiply"
+                    className="pj-hw-img w-full h-auto rounded-xl object-contain mix-blend-multiply"
                   />
                 </div>
               </FloatingItem>
@@ -386,12 +386,12 @@ export const HomePage: React.FC = () => {
                 <img
                   src="/images/arduino-uno.jpg"
                   alt="Arduino Uno hardware prototype"
-                  className="w-40 sm:w-44 h-auto object-contain mix-blend-multiply transition-transform duration-500 group-hover:scale-105 group-hover:-rotate-2"
+                  className="pj-hw-img w-40 sm:w-44 h-auto object-contain mix-blend-multiply transition-transform duration-500 group-hover:scale-105 group-hover:-rotate-2"
                 />
                 <img
                   src="/images/breadboard.jpg"
                   alt="Breadboard circuit wiring"
-                  className="w-36 sm:w-40 h-auto object-contain mix-blend-multiply -mt-2 transition-transform duration-500 group-hover:scale-105 group-hover:rotate-2"
+                  className="pj-hw-img w-36 sm:w-40 h-auto object-contain mix-blend-multiply -mt-2 transition-transform duration-500 group-hover:scale-105 group-hover:rotate-2"
                 />
               </div>
             </motion.div>
@@ -430,7 +430,7 @@ export const HomePage: React.FC = () => {
                 <img
                   src="/images/esp32-board.jpg"
                   alt="ESP32 connected IoT module"
-                  className="h-32 w-auto object-contain mix-blend-multiply transition-transform duration-500 group-hover:scale-105"
+                  className="pj-hw-img h-32 w-auto object-contain mix-blend-multiply transition-transform duration-500 group-hover:scale-105"
                 />
                 <span className="pj-hw-badge absolute top-2.5 right-2.5 rounded-full bg-brand-50 border border-brand-200 px-2 py-0.5 text-[10px] font-mono font-semibold text-brand-700">
                   Wi-Fi + BLE

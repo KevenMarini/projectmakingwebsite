@@ -407,18 +407,37 @@ html.dark .pj-divider[data-bottom='#f4f6fa'] .pj-divider-fill {
   fill: #0e1628 !important;
 }
 
-/* Hero glowing halo replaces glaring white disk in dark mode */
-html.dark .pj-hero-halo {
-  background: radial-gradient(circle at 35% 35%, rgba(59, 130, 246, 0.28), rgba(15, 23, 42, 0.85) 68%, rgba(9, 13, 22, 0.95) 100%) !important;
-  border-color: rgba(96, 165, 250, 0.28) !important;
-  box-shadow: 0 0 90px -10px rgba(37, 99, 235, 0.35), inset 0 0 60px rgba(37, 99, 235, 0.14) !important;
+/* Sleek dark hero canvas with subtle electric-blue + cyan lab glow */
+html.dark section.pj-hero-bg {
+  background:
+    radial-gradient(60% 55% at 74% 48%, rgba(37, 99, 235, 0.22), transparent 72%),
+    radial-gradient(40% 40% at 18% 18%, rgba(14, 165, 233, 0.12), transparent 70%),
+    linear-gradient(180deg, #070b14 0%, #090e1c 58%, #090d16 100%) !important;
 }
 
-/* Studio-white hardware photo frames so white-bg Arduino/ESP32/breadboard photos stay crisp & vibrant in dark mode */
-html.dark .pj-hw-stage {
-  background-color: #f8fafc !important;
-  border-color: rgba(148, 163, 184, 0.3) !important;
-  box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+/* Hero glowing halo replaces glaring white disk in dark mode */
+html.dark .pj-hero-halo {
+  background: radial-gradient(circle at 40% 35%, rgba(59, 130, 246, 0.30), rgba(14, 24, 46, 0.85) 62%, rgba(9, 13, 22, 0.92) 100%) !important;
+  border: 1px solid rgba(96, 165, 250, 0.32) !important;
+  box-shadow:
+    0 0 110px -10px rgba(37, 99, 235, 0.42),
+    0 0 0 18px rgba(37, 99, 235, 0.05),
+    inset 0 0 60px rgba(56, 189, 248, 0.14) !important;
+}
+
+/* Keep hardware photo cards PURE WHITE exactly like light mode — high-specificity so nothing can darken them! */
+html.dark .pj-hw-stage,
+html.dark .pj-hw-stage.bg-white,
+html.dark .pj-hw-stage.bg-skywash-50 {
+  background-color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.9) !important;
+  box-shadow:
+    0 24px 50px -16px rgba(0, 0, 0, 0.72),
+    0 0 28px -8px rgba(59, 130, 246, 0.35) !important;
+}
+html.dark .pj-hw-img {
+  mix-blend-mode: normal !important;
+  filter: none !important;
 }
 html.dark .pj-hw-stage .pj-hw-badge {
   background-color: #eff6ff !important;
