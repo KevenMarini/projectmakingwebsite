@@ -157,18 +157,45 @@ app.get(
   })
 );
 
-// Public catalog of Main-Admin-managed Schools, Colleges, Areas & Direct Contacts (zero private data)
+// Public catalog of Main-Admin-managed Schools, Colleges & Areas (zero private data)
 app.get(
   '/api/public/catalog',
   wrap(async (_req, res) => {
-    const [areas, institutions, contacts] = await Promise.all([
+    const [areas, institutions] = await Promise.all([
       store.listAreas(),
       store.listInstitutions(),
-      store.listContactNumbers({ activeOnly: true }),
     ]);
-    res.json({ areas, institutions, contacts });
+    res.json({ areas, institutions });
   })
 );
+
+function formatPublicContact(admin) {
+  if (!admin) return null;
+  return {
+    name: admin.display_name || admin.username || '',
+    email: admin.email || '',
+    phone: admin.phone || '',
+    free_hours: admin.free_hours || '',
+  };
+}
+
+function getEffectiveManager(row, activeManagers) {
+  if (!row || !Array.isArray(activeManagers) || activeManagers.length === 0) return null;
+  if (row.assigned_manager_id) {
+    const exact = activeManagers.find((m) => Number(m.id) === Number(row.assigned_manager_id));
+    if (exact) return exact;
+  }
+  // Consistent cyclic fallback for older enquiries submitted before managers were assigned
+  return activeManagers[Math.abs(Number(row.id || 0)) % activeManagers.length] || null;
+}
+
+async function pickNextManager() {
+  const managers = await store.listActiveManagers();
+  if (!managers.length) return null;
+  const lastId = await store.getLastAssignedManagerId();
+  const lastIdx = lastId ? managers.findIndex((m) => Number(m.id) === Number(lastId)) : -1;
+  return managers[(lastIdx + 1) % managers.length] || managers[0];
+}
 
 app.get(
   '/api/enquiries/track/:referenceId',
@@ -183,10 +210,24 @@ app.get(
       return res.status(404).json({ error: 'No project found with that ID. Double-check your reference number.' });
     }
 
-    const [updates, bill] = await Promise.all([
+    const [updates, bill, activeManagers, assignedAdmin] = await Promise.all([
       store.listUpdatesForEnquiry(row.id),
       store.getBillForEnquiry(row.id),
+      store.listActiveManagers(),
+      row.pool_status === 'claimed' && row.assigned_admin_id
+        ? store.findAdminById(row.assigned_admin_id)
+        : Promise.resolve(null),
     ]);
+
+    const effectiveManager = getEffectiveManager(row, activeManagers);
+    const personInCharge =
+      row.pool_status === 'claimed'
+        ? assignedAdmin
+          ? formatPublicContact(assignedAdmin)
+          : row.assigned_admin_name
+            ? { name: row.assigned_admin_name, email: '', phone: '', free_hours: '' }
+            : null
+        : null;
 
     return res.json({
       enquiry: {
@@ -199,6 +240,8 @@ app.get(
         estimated_delivery: row.estimated_delivery || '',
         public_summary: row.public_summary || '',
         assigned_admin_name: row.pool_status === 'claimed' ? row.assigned_admin_name || '' : '',
+        person_in_charge: personInCharge,
+        assigned_manager: formatPublicContact(effectiveManager),
         budget_range: row.budget_range,
         timeline: row.timeline,
         created_at: row.created_at,
@@ -267,12 +310,17 @@ app.post('/api/enquiries', enquiryLimiter, (req, res) => {
         referenceId = generateReferenceId();
       }
 
+      const nextManager = await pickNextManager();
+
       const saved = await store.createEnquiry({
         reference_id: referenceId,
         ...payload,
         status: 'submitted',
         progress_percent: 5,
         pool_status: 'available',
+        assigned_manager_id: nextManager ? nextManager.id : null,
+        assigned_manager_username: nextManager ? nextManager.username : '',
+        assigned_manager_name: nextManager ? nextManager.display_name : '',
         public_summary: 'Your enquiry has been received and is queued for feasibility review.',
         created_at: now,
         updated_at: now,
@@ -309,6 +357,7 @@ app.post('/api/enquiries', enquiryLimiter, (req, res) => {
         submittedAt: now,
         attachmentsSaved: files.length,
         emailStatus: notifications,
+        assignedManager: formatPublicContact(nextManager),
       });
     } catch (err) {
       console.error('Failed to process enquiry:', err);
@@ -408,24 +457,95 @@ function getRejectedUsernames(row) {
     .filter(Boolean);
 }
 
-function doesAdminMatchEnquiry(admin, enquiry) {
+function doesAdminMatchInstitution(admin, enquiry) {
   if (!admin || !enquiry || isPrivilegedRole(admin.role)) return false;
-
   const adminInsts = Array.isArray(admin.institutions) ? admin.institutions : [];
-  const adminAreas = Array.isArray(admin.areas) ? admin.areas : [];
-
   for (const inst of adminInsts) {
     if (enquiry.institution_id && Number(inst.id) === Number(enquiry.institution_id)) return true;
     if (enquiry.organization && inst.name && normMatch(inst.name) === normMatch(enquiry.organization)) return true;
   }
+  if (adminInsts.length === 0 && admin.institution_id && enquiry.institution_id && Number(admin.institution_id) === Number(enquiry.institution_id)) {
+    return true;
+  }
+  return false;
+}
+
+function doesAdminMatchArea(admin, enquiry) {
+  if (!admin || !enquiry || isPrivilegedRole(admin.role)) return false;
+  const adminAreas = Array.isArray(admin.areas) ? admin.areas : [];
   for (const area of adminAreas) {
     if (enquiry.area_id && Number(area.id) === Number(enquiry.area_id)) return true;
     if (enquiry.area_name && area.name && normMatch(area.name) === normMatch(enquiry.area_name)) return true;
   }
-  // Legacy fallback
-  if (admin.institution_id && enquiry.institution_id && Number(admin.institution_id) === Number(enquiry.institution_id)) return true;
-  if (admin.area_id && enquiry.area_id && Number(admin.area_id) === Number(enquiry.area_id)) return true;
+  if (adminAreas.length === 0 && admin.area_id && enquiry.area_id && Number(admin.area_id) === Number(enquiry.area_id)) {
+    return true;
+  }
   return false;
+}
+
+/**
+ * TIERED STRICT MATCHING:
+ *   Tier 1: Sub-admins whose assigned School / College matches this enquiry.
+ *           While ANY school/college-matched sub-admin hasn't rejected yet,
+ *           ONLY those sub-admins see it (area-only sub-admins wait!).
+ *   Tier 2: Once no unrejected school/college match exists, fall back to
+ *           sub-admins whose assigned Area matches this enquiry.
+ *   Tier 3: Once all matched sub-admins reject (or zero match), open to All Available.
+ */
+function computeMatchState(row, subAdmins, extraRejected = []) {
+  const rejectedSet = new Set([...getRejectedUsernames(row), ...extraRejected.map((u) => String(u).toLowerCase())]);
+  const isUnrejected = (a) => !rejectedSet.has(String(a.username || '').toLowerCase());
+
+  const instMatches = subAdmins.filter((a) => doesAdminMatchInstitution(a, row));
+  const areaMatches = subAdmins.filter((a) => doesAdminMatchArea(a, row));
+
+  const activeInstMatches = instMatches.filter(isUnrejected);
+  const activeAreaMatches = areaMatches.filter(isUnrejected);
+
+  const ps = getPoolStatus(row);
+  const passedOn = Boolean(row.passed_on);
+
+  if (ps !== 'available' || passedOn) {
+    return {
+      ps,
+      matchTier: '',
+      activeMatchedAdmins: [],
+      isRestrictedToMatched: false,
+      activeInstMatches,
+      activeAreaMatches,
+    };
+  }
+
+  if (activeInstMatches.length > 0) {
+    return {
+      ps,
+      matchTier: 'institution',
+      activeMatchedAdmins: activeInstMatches,
+      isRestrictedToMatched: true,
+      activeInstMatches,
+      activeAreaMatches,
+    };
+  }
+
+  if (activeAreaMatches.length > 0) {
+    return {
+      ps,
+      matchTier: 'area',
+      activeMatchedAdmins: activeAreaMatches,
+      isRestrictedToMatched: true,
+      activeInstMatches,
+      activeAreaMatches,
+    };
+  }
+
+  return {
+    ps,
+    matchTier: '',
+    activeMatchedAdmins: [],
+    isRestrictedToMatched: false,
+    activeInstMatches,
+    activeAreaMatches,
+  };
 }
 
 function getPoolStatus(row) {
@@ -473,24 +593,26 @@ app.get(
     ]);
     const myUid = Number(req.admin.uid);
     const subAdmins = activeAdmins.filter((a) => !isPrivilegedRole(a.role));
+    const activeManagers = activeAdmins.filter((a) => a.role === 'manager');
 
     const annotate = (row) => {
-      const rejectedBy = getRejectedUsernames(row);
-      const allMatched = subAdmins.filter((a) => doesAdminMatchEnquiry(a, row));
-      // Only matching sub-admins who have NOT rejected/passed on this project yet
-      const activeMatchedAdmins = allMatched.filter(
-        (a) => !rejectedBy.includes(String(a.username || '').toLowerCase())
-      );
-      const ps = getPoolStatus(row);
-      const passedOn = Boolean(row.passed_on);
-      // STRICT RULE: If ANY school/college OR area matches at least one active sub-admin
-      // who hasn't rejected it yet, show ONLY to those matching sub-admin(s) first!
-      const isRestrictedToMatched = ps === 'available' && !passedOn && activeMatchedAdmins.length > 0;
+      const state = computeMatchState(row, subAdmins);
       const matchedToMe =
         !isPrivileged &&
-        isRestrictedToMatched &&
-        activeMatchedAdmins.some((a) => Number(a.id) === myUid);
-      return { row, ps, matchedAdmins: activeMatchedAdmins, isRestrictedToMatched, matchedToMe };
+        state.isRestrictedToMatched &&
+        state.activeMatchedAdmins.some((a) => Number(a.id) === myUid);
+      const effectiveMgr = getEffectiveManager(row, activeManagers);
+      const assignedToMyManager = Boolean(effectiveMgr && Number(effectiveMgr.id) === myUid);
+      return {
+        row,
+        ps: state.ps,
+        matchTier: state.matchTier,
+        matchedAdmins: state.activeMatchedAdmins,
+        isRestrictedToMatched: state.isRestrictedToMatched,
+        matchedToMe,
+        effectiveMgr,
+        assignedToMyManager,
+      };
     };
 
     const annotated = allRows.map(annotate);
@@ -501,6 +623,7 @@ app.get(
       dropped: 0,
       mine: 0,
       transfers: 0,
+      manager_assigned: 0,
       all_master: allRows.length,
     };
     for (const a of annotated) {
@@ -509,9 +632,10 @@ app.get(
       if (a.ps === 'dropped') poolCounts.dropped += 1;
       if (a.ps === 'claimed' && Number(a.row.assigned_admin_id) === myUid) poolCounts.mine += 1;
       if (Number(a.row.transfer_to_admin_id) === myUid) poolCounts.transfers += 1;
+      if (a.assignedToMyManager) poolCounts.manager_assigned += 1;
     }
 
-    const filtered = annotated.filter(({ row, ps, isRestrictedToMatched, matchedToMe }) => {
+    const filtered = annotated.filter(({ row, ps, isRestrictedToMatched, matchedToMe, assignedToMyManager }) => {
       const isMine = ps === 'claimed' && Number(row.assigned_admin_id) === myUid;
       const isIncomingTransfer = Number(row.transfer_to_admin_id) === myUid;
 
@@ -520,11 +644,12 @@ app.get(
       if (rawView === 'dropped') return ps === 'dropped';
       if (rawView === 'mine') return isMine;
       if (rawView === 'transfers') return isIncomingTransfer;
+      if (rawView === 'manager_assigned') return assignedToMyManager;
       return isPrivileged ? true : matchedToMe || (ps === 'available' && !isRestrictedToMatched) || ps === 'dropped' || isMine || isIncomingTransfer;
     });
 
     const enriched = await Promise.all(
-      filtered.map(async ({ row, ps, matchedAdmins, isRestrictedToMatched }) => {
+      filtered.map(async ({ row, ps, matchTier, matchedAdmins, isRestrictedToMatched, effectiveMgr }) => {
         const [attachments, emailLogs, updates, bill] = await Promise.all([
           store.listAttachmentsForEnquiry(row.id),
           store.listEmailLogsForEnquiry(row.id),
@@ -534,8 +659,10 @@ app.get(
         return {
           ...row,
           pool_status: ps,
+          match_tier: matchTier,
           matched_admin_names: matchedAdmins.map((a) => `${a.display_name} (@${a.username})`),
           is_matched_queue: isRestrictedToMatched,
+          assigned_manager_display: effectiveMgr ? `${effectiveMgr.display_name} (@${effectiveMgr.username})` : '',
           attachments,
           emailLogs,
           updates,
@@ -574,28 +701,26 @@ app.post(
 
     const activeAdmins = await store.listActiveAdminDirectory();
     const subAdmins = activeAdmins.filter((a) => !isPrivilegedRole(a.role));
-    const allMatched = subAdmins.filter((a) => doesAdminMatchEnquiry(a, project));
+    const beforeState = computeMatchState(project, subAdmins);
     const isPrivileged = isPrivilegedRole(req.admin.role);
     const myUsername = String(req.admin.sub || '').toLowerCase();
 
-    const rejectedSet = new Set(getRejectedUsernames(project));
-    if (!isPrivileged && !Boolean(project.passed_on) && allMatched.length > 0) {
-      const isMatchedCaller = allMatched.some(
+    if (!isPrivileged && beforeState.isRestrictedToMatched) {
+      const isMatchedCaller = beforeState.activeMatchedAdmins.some(
         (a) => String(a.username || '').toLowerCase() === myUsername
       );
       if (!isMatchedCaller) {
         return res.status(403).json({
-          error: 'Only the matching sub-admin(s) can reject or pass on this project right now.',
+          error: 'Only the currently matched sub-admin(s) can reject or pass on this project right now.',
         });
       }
     }
 
+    const rejectedSet = new Set(getRejectedUsernames(project));
     rejectedSet.add(myUsername);
 
-    const remainingMatched = allMatched.filter(
-      (a) => !rejectedSet.has(String(a.username || '').toLowerCase())
-    );
-    const openToAll = isPrivilegedRole(req.admin.role) || remainingMatched.length === 0;
+    const afterState = computeMatchState(project, subAdmins, [myUsername]);
+    const openToAll = isPrivileged || !afterState.isRestrictedToMatched;
 
     const now = new Date().toISOString();
     await store.updateEnquiry(id, {
@@ -604,6 +729,7 @@ app.post(
       updated_at: now,
     });
 
+    const nextTier = openToAll ? 'all' : afterState.matchTier;
     await store.logActivity({
       actorUsername: req.admin.sub,
       actorRole: req.admin.role,
@@ -611,10 +737,15 @@ app.post(
       target: project.reference_id,
       details: openToAll
         ? 'All matched sub-admins rejected — now open in All Available'
-        : `Rejected; ${remainingMatched.length} matched sub-admin(s) still remaining`,
+        : `Rejected; reserved for ${afterState.activeMatchedAdmins.length} ${nextTier === 'institution' ? 'school/college' : 'area'}-matched sub-admin(s)`,
     });
 
-    return res.json({ ok: true, openToAll, remainingMatched: remainingMatched.length });
+    return res.json({
+      ok: true,
+      openToAll,
+      nextTier,
+      remainingMatched: openToAll ? 0 : afterState.activeMatchedAdmins.length,
+    });
   })
 );
 
@@ -637,15 +768,10 @@ app.post(
     if (ps === 'available' && !isPrivilegedRole(req.admin.role) && !Boolean(project.passed_on)) {
       const activeAdmins = await store.listActiveAdminDirectory();
       const subAdmins = activeAdmins.filter((a) => !isPrivilegedRole(a.role));
-      const rejectedBy = getRejectedUsernames(project);
-      const activeMatchedAdmins = subAdmins.filter(
-        (a) =>
-          doesAdminMatchEnquiry(a, project) &&
-          !rejectedBy.includes(String(a.username || '').toLowerCase())
-      );
+      const state = computeMatchState(project, subAdmins);
       if (
-        activeMatchedAdmins.length > 0 &&
-        !activeMatchedAdmins.some((a) => Number(a.id) === Number(req.admin.uid))
+        state.isRestrictedToMatched &&
+        !state.activeMatchedAdmins.some((a) => Number(a.id) === Number(req.admin.uid))
       ) {
         return res.status(403).json({
           error: 'This project is currently reserved for matching sub-admin(s) until they reject it.',
@@ -1193,6 +1319,9 @@ app.post(
     }
 
     const role = req.body?.role === 'manager' ? 'manager' : 'admin';
+    const phone = cleanText(req.body?.phone, 32);
+    const email = cleanText(req.body?.email, 180).toLowerCase();
+    const freeHours = cleanText(req.body?.freeHours, 160);
     const institutions = Array.isArray(req.body?.institutions)
       ? req.body.institutions
           .filter((i) => i && i.name)
@@ -1209,6 +1338,9 @@ app.post(
       displayName,
       passwordHash: hashPassword(password),
       role,
+      phone,
+      email,
+      freeHours,
       createdBy: req.admin.sub,
       institutions,
       areas,
@@ -1264,6 +1396,13 @@ app.patch(
     if (req.body?.role === 'admin' || req.body?.role === 'manager') {
       if (target.role !== 'main') patch.role = req.body.role;
     }
+    if (req.body?.displayName !== undefined) {
+      const displayName = cleanText(req.body.displayName, 80);
+      if (displayName.length >= 2) patch.displayName = displayName;
+    }
+    if (req.body?.phone !== undefined) patch.phone = cleanText(req.body.phone, 32);
+    if (req.body?.email !== undefined) patch.email = cleanText(req.body.email, 180).toLowerCase();
+    if (req.body?.freeHours !== undefined) patch.freeHours = cleanText(req.body.freeHours, 160);
     if (Array.isArray(req.body?.institutions)) {
       patch.institutions = req.body.institutions
         .filter((i) => i && i.name)
@@ -1353,100 +1492,6 @@ app.delete(
   requireMainAdmin,
   wrap(async (req, res) => {
     await store.deleteInstitution(Number(req.params.id));
-    return res.json({ ok: true });
-  })
-);
-
-// MAIN ADMIN ONLY — Direct Contact Numbers shown after enquiry submission
-app.get(
-  '/api/admin/contacts',
-  requireMainAdmin,
-  wrap(async (_req, res) => {
-    const contacts = await store.listContactNumbers({ activeOnly: false });
-    res.json({ contacts });
-  })
-);
-
-app.post(
-  '/api/admin/contacts',
-  requireMainAdmin,
-  wrap(async (req, res) => {
-    const label = cleanText(req.body?.label, 80);
-    const phone = cleanText(req.body?.phone, 32);
-    const note = cleanText(req.body?.note, 120);
-    const whatsappEnabled = req.body?.whatsappEnabled !== false;
-    const isActive = req.body?.isActive !== false;
-
-    if (label.length < 2) {
-      return res.status(400).json({ error: 'Please enter a contact name or label (e.g. Project Coordinator).' });
-    }
-    const digits = phone.replace(/\D/g, '');
-    if (digits.length < 7 || digits.length > 15) {
-      return res.status(400).json({ error: 'Please enter a valid phone number.' });
-    }
-
-    const contact = await store.createContactNumber({ label, phone, note, whatsappEnabled, isActive });
-    await store.logActivity({
-      actorUsername: req.admin.sub,
-      actorRole: req.admin.role,
-      action: 'add_contact_number',
-      target: label,
-      details: phone,
-    });
-    return res.status(201).json({ ok: true, contact });
-  })
-);
-
-app.patch(
-  '/api/admin/contacts/:id',
-  requireMainAdmin,
-  wrap(async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid contact ID.' });
-
-    const patch = {};
-    if (req.body?.label !== undefined) {
-      const label = cleanText(req.body.label, 80);
-      if (label.length < 2) return res.status(400).json({ error: 'Label must be at least 2 characters.' });
-      patch.label = label;
-    }
-    if (req.body?.phone !== undefined) {
-      const phone = cleanText(req.body.phone, 32);
-      const digits = phone.replace(/\D/g, '');
-      if (digits.length < 7 || digits.length > 15) return res.status(400).json({ error: 'Please enter a valid phone number.' });
-      patch.phone = phone;
-    }
-    if (req.body?.note !== undefined) patch.note = cleanText(req.body.note, 120);
-    if (req.body?.whatsappEnabled !== undefined) patch.whatsappEnabled = Boolean(req.body.whatsappEnabled);
-    if (req.body?.isActive !== undefined) patch.isActive = Boolean(req.body.isActive);
-
-    const contact = await store.updateContactNumber(id, patch);
-    if (!contact) return res.status(404).json({ error: 'Contact number not found.' });
-
-    await store.logActivity({
-      actorUsername: req.admin.sub,
-      actorRole: req.admin.role,
-      action: 'update_contact_number',
-      target: contact.label,
-      details: `${contact.phone}${contact.is_active ? '' : ' (hidden)'}`,
-    });
-    return res.json({ ok: true, contact });
-  })
-);
-
-app.delete(
-  '/api/admin/contacts/:id',
-  requireMainAdmin,
-  wrap(async (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid contact ID.' });
-    await store.deleteContactNumber(id);
-    await store.logActivity({
-      actorUsername: req.admin.sub,
-      actorRole: req.admin.role,
-      action: 'delete_contact_number',
-      target: `#${id}`,
-    });
     return res.json({ ok: true });
   })
 );

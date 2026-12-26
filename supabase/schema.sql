@@ -12,7 +12,10 @@ create table if not exists public.admins (
   username text unique not null,
   display_name text not null,
   password_hash text not null,
-  role text not null default 'admin' check (role in ('main', 'admin')),
+  role text not null default 'admin' check (role in ('main', 'manager', 'admin')),
+  phone text default '',
+  email text default '',
+  free_hours text default '',
   is_active boolean not null default true,
   created_by text not null default 'system',
   created_at timestamptz not null default now(),
@@ -67,6 +70,9 @@ create table if not exists public.enquiries (
   transfer_to_username text default '',
   transfer_to_name text default '',
   transfer_note text default '',
+  assigned_manager_id bigint references public.admins(id) on delete set null,
+  assigned_manager_username text default '',
+  assigned_manager_name text default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

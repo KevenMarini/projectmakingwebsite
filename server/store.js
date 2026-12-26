@@ -111,7 +111,7 @@ export async function findAdminByUsername(username) {
 }
 
 const ADMIN_PUBLIC_FIELDS =
-  'id, username, display_name, role, is_active, created_by, created_at, last_login_at, institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json';
+  'id, username, display_name, role, phone, email, free_hours, is_active, created_by, created_at, last_login_at, institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json';
 
 function parseJsonArray(val) {
   if (Array.isArray(val)) return val;
@@ -171,19 +171,54 @@ export async function listActiveAdminDirectory() {
   if (useSupabase) {
     const res = await supabase
       .from('admins')
-      .select('id, username, display_name, role, institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json')
+      .select('id, username, display_name, role, phone, email, free_hours, institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json')
       .eq('is_active', true)
-      .order('role', { ascending: false })
-      .order('display_name', { ascending: true });
+      .order('id', { ascending: true });
     return (must(res, 'listActiveAdminDirectory') || []).map(hydrateAdmin);
   }
   return sqliteDb
     .prepare(
-      `SELECT id, username, display_name, role, institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json
-       FROM admins WHERE is_active = 1 ORDER BY role DESC, display_name ASC`
+      `SELECT id, username, display_name, role, phone, email, free_hours, institution_kind, institution_id, institution_name, area_id, area_name, institutions_json, areas_json
+       FROM admins WHERE is_active = 1 ORDER BY id ASC`
     )
     .all()
     .map(hydrateAdmin);
+}
+
+export async function listActiveManagers() {
+  if (useSupabase) {
+    const res = await supabase
+      .from('admins')
+      .select('id, username, display_name, role, phone, email, free_hours')
+      .eq('role', 'manager')
+      .eq('is_active', true)
+      .order('id', { ascending: true });
+    return must(res, 'listActiveManagers') || [];
+  }
+  return sqliteDb
+    .prepare(
+      `SELECT id, username, display_name, role, phone, email, free_hours
+       FROM admins WHERE role = 'manager' AND is_active = 1 ORDER BY id ASC`
+    )
+    .all();
+}
+
+export async function getLastAssignedManagerId() {
+  if (useSupabase) {
+    const res = await supabase
+      .from('enquiries')
+      .select('assigned_manager_id')
+      .not('assigned_manager_id', 'is', null)
+      .order('id', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (res.error) return null;
+    return res.data?.assigned_manager_id ?? null;
+  }
+  const row = sqliteDb
+    .prepare(`SELECT assigned_manager_id FROM enquiries WHERE assigned_manager_id IS NOT NULL ORDER BY id DESC LIMIT 1`)
+    .get();
+  return row?.assigned_manager_id ?? null;
 }
 
 export async function createAdmin({
@@ -191,6 +226,9 @@ export async function createAdmin({
   displayName,
   passwordHash,
   role = 'admin',
+  phone = '',
+  email = '',
+  freeHours = '',
   createdBy = 'system',
   institutionKind = '',
   institutionId = null,
@@ -220,6 +258,9 @@ export async function createAdmin({
         display_name: displayName,
         password_hash: passwordHash,
         role,
+        phone,
+        email,
+        free_hours: freeHours,
         is_active: true,
         created_by: createdBy,
         institution_kind: finalInstKind,
@@ -238,16 +279,19 @@ export async function createAdmin({
   const result = sqliteDb
     .prepare(
       `INSERT INTO admins (
-        username, display_name, password_hash, role, is_active, created_by,
+        username, display_name, password_hash, role, phone, email, free_hours, is_active, created_by,
         institution_kind, institution_id, institution_name, area_id, area_name,
         institutions_json, areas_json, created_at
-      ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       username,
       displayName,
       passwordHash,
       role,
+      phone,
+      email,
+      freeHours,
       createdBy,
       finalInstKind,
       finalInstId,
@@ -263,6 +307,9 @@ export async function createAdmin({
     username,
     display_name: displayName,
     role,
+    phone,
+    email,
+    free_hours: freeHours,
     is_active: 1,
     created_by: createdBy,
     institution_kind: finalInstKind,
@@ -284,6 +331,9 @@ export async function updateAdmin(id, patch) {
     if (patch.lastLoginAt !== undefined) update.last_login_at = patch.lastLoginAt;
     if (patch.role !== undefined) update.role = patch.role;
     if (patch.displayName !== undefined) update.display_name = patch.displayName;
+    if (patch.phone !== undefined) update.phone = patch.phone;
+    if (patch.email !== undefined) update.email = patch.email;
+    if (patch.freeHours !== undefined) update.free_hours = patch.freeHours;
     if (patch.institutions !== undefined) {
       update.institutions_json = patch.institutions;
       update.institution_id = patch.institutions[0]?.id ?? null;
@@ -304,6 +354,9 @@ export async function updateAdmin(id, patch) {
   if (patch.lastLoginAt !== undefined) sqliteDb.prepare(`UPDATE admins SET last_login_at = ? WHERE id = ?`).run(patch.lastLoginAt, id);
   if (patch.role !== undefined) sqliteDb.prepare(`UPDATE admins SET role = ? WHERE id = ?`).run(patch.role, id);
   if (patch.displayName !== undefined) sqliteDb.prepare(`UPDATE admins SET display_name = ? WHERE id = ?`).run(patch.displayName, id);
+  if (patch.phone !== undefined) sqliteDb.prepare(`UPDATE admins SET phone = ? WHERE id = ?`).run(patch.phone, id);
+  if (patch.email !== undefined) sqliteDb.prepare(`UPDATE admins SET email = ? WHERE id = ?`).run(patch.email, id);
+  if (patch.freeHours !== undefined) sqliteDb.prepare(`UPDATE admins SET free_hours = ? WHERE id = ?`).run(patch.freeHours, id);
   if (patch.institutions !== undefined) {
     sqliteDb
       .prepare(`UPDATE admins SET institutions_json = ?, institution_id = ?, institution_kind = ?, institution_name = ? WHERE id = ?`)

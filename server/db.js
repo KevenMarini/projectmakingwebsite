@@ -184,6 +184,9 @@ ensureColumn('enquiries', 'area_id', 'INTEGER');
 ensureColumn('enquiries', 'area_name', "TEXT DEFAULT ''");
 ensureColumn('enquiries', 'passed_on', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('enquiries', 'passed_on_by', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'assigned_manager_id', 'INTEGER');
+ensureColumn('enquiries', 'assigned_manager_username', "TEXT DEFAULT ''");
+ensureColumn('enquiries', 'assigned_manager_name', "TEXT DEFAULT ''");
 
 ensureColumn('admins', 'institution_kind', "TEXT DEFAULT ''");
 ensureColumn('admins', 'institution_id', 'INTEGER');
@@ -229,6 +232,10 @@ if (adminsMeta?.sql && !adminsMeta.sql.includes("'manager'")) {
   `);
   db.exec(`PRAGMA foreign_keys = ON;`);
 }
+
+ensureColumn('admins', 'phone', "TEXT DEFAULT ''");
+ensureColumn('admins', 'email', "TEXT DEFAULT ''");
+ensureColumn('admins', 'free_hours', "TEXT DEFAULT ''");
 
 // Map legacy 'new' status to 'submitted' smoothly for existing rows
 db.prepare(`UPDATE enquiries SET status = 'submitted' WHERE status = 'new'`).run();

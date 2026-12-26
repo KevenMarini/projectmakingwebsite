@@ -4,6 +4,7 @@ import {
   ArrowDownCircle,
   ArrowRightLeft,
   CheckCircle2,
+  Clock,
   Download,
   ExternalLink,
   FolderKanban,
@@ -14,20 +15,21 @@ import {
   LogOut,
   Mail,
   MapPin,
-  Pencil,
-  PhoneCall,
+  Phone,
   Plus,
   Receipt,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
   XCircle,
 } from 'lucide-react';
 import { apiUrl } from '../config/api';
 import { ALL_STAGES, formatINR, getStageMeta } from '../config/stages';
+import { BrandLoader, ProjectQueueSkeleton } from '../components/LoadingState';
 import { SeoHead } from '../components/SeoHead';
 
 const TOKEN_KEY = 'pj_admin_token';
@@ -66,6 +68,9 @@ interface AdminUser {
   displayName?: string;
   display_name?: string;
   role: 'main' | 'manager' | 'admin';
+  phone?: string;
+  email?: string;
+  free_hours?: string;
   is_active?: number | boolean;
   created_by?: string;
   created_at?: string;
@@ -90,16 +95,6 @@ interface CatalogInstitution {
   name: string;
   area_id: number | null;
   area_name: string;
-}
-
-interface DirectContactRecord {
-  id: number;
-  label: string;
-  phone: string;
-  note: string;
-  whatsapp_enabled: boolean;
-  is_active: boolean;
-  created_at?: string;
 }
 
 interface AttachmentRecord {
@@ -187,8 +182,10 @@ interface EnquiryRecord {
   area_id?: number | null;
   area_name?: string;
   passed_on?: boolean | number;
+  match_tier?: 'institution' | 'area' | '';
   matched_admin_names?: string[];
   is_matched_queue?: boolean;
+  assigned_manager_display?: string;
   created_at: string;
   updated_at: string;
   attachments: AttachmentRecord[];
@@ -207,8 +204,8 @@ interface ActivityLog {
   created_at: string;
 }
 
-type AdminTab = 'projects' | 'billing' | 'locations' | 'contacts' | 'admins' | 'activity';
-type PoolView = 'matched' | 'available' | 'dropped' | 'mine' | 'transfers' | 'all_master';
+type AdminTab = 'projects' | 'billing' | 'locations' | 'admins' | 'activity';
+type PoolView = 'matched' | 'available' | 'dropped' | 'mine' | 'transfers' | 'manager_assigned' | 'all_master';
 
 export const AdminPage: React.FC = () => {
   const [checking, setChecking] = useState(true);
@@ -230,6 +227,7 @@ export const AdminPage: React.FC = () => {
     dropped: 0,
     mine: 0,
     transfers: 0,
+    manager_assigned: 0,
     all_master: 0,
   });
   const [filterStatus, setFilterStatus] = useState('');
@@ -277,11 +275,18 @@ export const AdminPage: React.FC = () => {
   const [adminList, setAdminList] = useState<AdminUser[]>([]);
   const [newUsername, setNewUsername] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
+  const [newAdminPhone, setNewAdminPhone] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminFreeHours, setNewAdminFreeHours] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newAdminRole, setNewAdminRole] = useState<'admin' | 'manager'>('admin');
   const [newAdminInstIds, setNewAdminInstIds] = useState<number[]>([]);
   const [newAdminAreaIds, setNewAdminAreaIds] = useState<number[]>([]);
   const [editingAdminId, setEditingAdminId] = useState<number | null>(null);
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editFreeHours, setEditFreeHours] = useState('');
   const [editInstIds, setEditInstIds] = useState<number[]>([]);
   const [editAreaIds, setEditAreaIds] = useState<number[]>([]);
   const [editRole, setEditRole] = useState<'admin' | 'manager'>('admin');
@@ -311,21 +316,6 @@ export const AdminPage: React.FC = () => {
   const [instKindInput, setInstKindInput] = useState<'school' | 'college'>('school');
   const [instNameInput, setInstNameInput] = useState('');
   const [instAreaIdInput, setInstAreaIdInput] = useState('');
-
-  // Main admin: Direct Contact Numbers shown after enquiry submission
-  const [contactList, setContactList] = useState<DirectContactRecord[]>([]);
-  const [contactLabelInput, setContactLabelInput] = useState('');
-  const [contactPhoneInput, setContactPhoneInput] = useState('');
-  const [contactNoteInput, setContactNoteInput] = useState('');
-  const [contactWaInput, setContactWaInput] = useState(true);
-  const [savingContact, setSavingContact] = useState(false);
-  const [editingContactId, setEditingContactId] = useState<number | null>(null);
-  const [editContactDraft, setEditContactDraft] = useState({
-    label: '',
-    phone: '',
-    note: '',
-    whatsappEnabled: true,
-  });
 
   // Activity log tab
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
@@ -421,14 +411,6 @@ export const AdminPage: React.FC = () => {
     }
   }, []);
 
-  const fetchContacts = useCallback(async () => {
-    const res = await authFetch('/api/admin/contacts');
-    if (res.ok) {
-      const data = await res.json();
-      setContactList(data.contacts || []);
-    }
-  }, []);
-
   useEffect(() => {
     checkSession();
   }, [checkSession]);
@@ -443,10 +425,9 @@ export const AdminPage: React.FC = () => {
   useEffect(() => {
     if (!authenticated) return;
     if (tab === 'billing') fetchBilling();
-    if (tab === 'contacts' && isMainAdmin) fetchContacts();
     if (tab === 'admins' && isMainAdmin) fetchAdmins();
     if (tab === 'activity' && isPrivileged) fetchActivity();
-  }, [authenticated, tab, isMainAdmin, isPrivileged, fetchBilling, fetchContacts, fetchAdmins, fetchActivity]);
+  }, [authenticated, tab, isMainAdmin, isPrivileged, fetchBilling, fetchAdmins, fetchActivity]);
 
   const selected = enquiries.find((e) => e.id === selectedId) || enquiries[0] || null;
 
@@ -771,7 +752,9 @@ export const AdminPage: React.FC = () => {
       notify(
         data.openToAll
           ? `${proj.reference_id} moved to All Available for every sub-admin.`
-          : `Rejected ${proj.reference_id}. Still reserved for ${data.remainingMatched} other matching sub-admin(s).`
+          : data.nextTier === 'area'
+            ? `Rejected ${proj.reference_id}. Passed to ${data.remainingMatched} area-matched sub-admin(s).`
+            : `Rejected ${proj.reference_id}. Still reserved for ${data.remainingMatched} other matching sub-admin(s).`
       );
       setSelectedId(null);
       await fetchEnquiries(poolView, filterStatus);
@@ -835,84 +818,6 @@ export const AdminPage: React.FC = () => {
     notify('Removed entry.');
   };
 
-  const handleAddContact = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!contactLabelInput.trim() || !contactPhoneInput.trim()) return;
-    setSavingContact(true);
-    try {
-      const res = await authFetch('/api/admin/contacts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          label: contactLabelInput.trim(),
-          phone: contactPhoneInput.trim(),
-          note: contactNoteInput.trim(),
-          whatsappEnabled: contactWaInput,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        notify(data?.error || 'Could not add contact number.', 'err');
-        return;
-      }
-      setContactLabelInput('');
-      setContactPhoneInput('');
-      setContactNoteInput('');
-      setContactWaInput(true);
-      await fetchContacts();
-      notify('Added direct contact number.');
-    } finally {
-      setSavingContact(false);
-    }
-  };
-
-  const startEditContact = (c: DirectContactRecord) => {
-    setEditingContactId(c.id);
-    setEditContactDraft({
-      label: c.label,
-      phone: c.phone,
-      note: c.note || '',
-      whatsappEnabled: Boolean(c.whatsapp_enabled),
-    });
-  };
-
-  const handleSaveContactEdit = async (id: number) => {
-    const res = await authFetch(`/api/admin/contacts/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(editContactDraft),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      notify(data?.error || 'Could not update contact number.', 'err');
-      return;
-    }
-    setEditingContactId(null);
-    await fetchContacts();
-    notify('Updated contact number.');
-  };
-
-  const handleToggleContactActive = async (c: DirectContactRecord) => {
-    const res = await authFetch(`/api/admin/contacts/${c.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isActive: !c.is_active }),
-    });
-    if (res.ok) {
-      await fetchContacts();
-      notify(c.is_active ? 'Contact hidden from customers.' : 'Contact visible to customers.');
-    }
-  };
-
-  const handleDeleteContact = async (id: number) => {
-    if (!window.confirm('Delete this contact number?')) return;
-    const res = await authFetch(`/api/admin/contacts/${id}`, { method: 'DELETE' });
-    if (res.ok) {
-      await fetchContacts();
-      notify('Deleted contact number.');
-    }
-  };
-
   const handleSaveDetails = async () => {
     if (!selected) return;
     setSavingProject(true);
@@ -941,6 +846,10 @@ export const AdminPage: React.FC = () => {
   const startEditAdmin = (adm: AdminUser) => {
     setEditingAdminId(adm.id);
     setEditRole(adm.role === 'manager' ? 'manager' : 'admin');
+    setEditDisplayName(adm.display_name || adm.displayName || '');
+    setEditPhone(adm.phone || '');
+    setEditEmail(adm.email || '');
+    setEditFreeHours(adm.free_hours || '');
     setEditInstIds((adm.institutions || []).map((i) => Number(i.id)));
     setEditAreaIds((adm.areas || []).map((a) => Number(a.id)));
   };
@@ -958,6 +867,10 @@ export const AdminPage: React.FC = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         role: editRole,
+        displayName: editDisplayName.trim(),
+        phone: editPhone.trim(),
+        email: editEmail.trim(),
+        freeHours: editFreeHours.trim(),
         institutions: selectedInsts,
         areas: selectedAreas,
       }),
@@ -966,7 +879,7 @@ export const AdminPage: React.FC = () => {
       setEditingAdminId(null);
       await fetchAdmins();
       await fetchDirectory();
-      notify(`Updated coverage & role for @${adm.username}.`);
+      notify(`Updated profile & coverage for @${adm.username}.`);
     } else {
       const d = await res.json();
       notify(d?.error || 'Could not update admin.', 'err');
@@ -990,6 +903,9 @@ export const AdminPage: React.FC = () => {
         body: JSON.stringify({
           username: newUsername,
           displayName: newDisplayName,
+          phone: newAdminPhone.trim(),
+          email: newAdminEmail.trim(),
+          freeHours: newAdminFreeHours.trim(),
           password: newPassword,
           role: newAdminRole,
           institutions: chosenInsts,
@@ -1003,6 +919,9 @@ export const AdminPage: React.FC = () => {
       }
       setNewUsername('');
       setNewDisplayName('');
+      setNewAdminPhone('');
+      setNewAdminEmail('');
+      setNewAdminFreeHours('');
       setNewPassword('');
       setNewAdminRole('admin');
       setNewAdminInstIds([]);
@@ -1064,6 +983,7 @@ export const AdminPage: React.FC = () => {
     { id: 'dropped', label: 'Dropped Down', count: poolCounts.dropped, show: true },
     { id: 'mine', label: 'My Projects', count: poolCounts.mine, show: true },
     { id: 'transfers', label: 'Transfers', count: poolCounts.transfers, show: true },
+    { id: 'manager_assigned', label: 'Assigned to Me', count: poolCounts.manager_assigned, show: isManagerAdmin },
     { id: 'all_master', label: 'All Overview', count: poolCounts.all_master, show: isPrivileged },
   ];
 
@@ -1071,8 +991,11 @@ export const AdminPage: React.FC = () => {
 
   if (checking) {
     return (
-      <section className="bg-skywash-50 pt-40 pb-24 flex justify-center min-h-[75vh]">
-        <Loader2 className="h-6 w-6 animate-spin text-brand-600" />
+      <section className="bg-skywash-50 pt-36 pb-24 flex justify-center min-h-[82vh] px-5">
+        <BrandLoader
+          title="Opening ProjectJr Ops"
+          subtitle="Checking your secure administrator session..."
+        />
       </section>
     );
   }
@@ -1081,6 +1004,13 @@ export const AdminPage: React.FC = () => {
     return (
       <>
         <SeoHead title="Restricted Access" description="Private admin authentication portal." />
+        {loggingIn && (
+          <BrandLoader
+            fullscreen
+            title="Signing you in..."
+            subtitle="Verifying your credentials and loading your workspace."
+          />
+        )}
         <section className="bg-skywash-50 pt-36 pb-24 px-5 min-h-[88vh]">
           <div className="mx-auto max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-soft-lg">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 border border-brand-200 text-brand-600 mb-5">
@@ -1166,7 +1096,6 @@ export const AdminPage: React.FC = () => {
                   fetchEnquiries(poolView, filterStatus);
                   fetchDirectory();
                   if (tab === 'billing') fetchBilling();
-                  if (tab === 'contacts' && isMainAdmin) fetchContacts();
                   if (tab === 'admins' && isMainAdmin) fetchAdmins();
                   if (tab === 'activity' && isPrivileged) fetchActivity();
                 }}
@@ -1202,7 +1131,6 @@ export const AdminPage: React.FC = () => {
               { id: 'projects', label: 'Projects & Pool', icon: FolderKanban, show: true },
               { id: 'billing', label: 'Bills & Payments', icon: Receipt, show: true },
               { id: 'locations', label: 'Schools & Areas', icon: MapPin, show: isMainAdmin },
-              { id: 'contacts', label: 'Direct Contacts', icon: PhoneCall, show: isMainAdmin },
               { id: 'admins', label: 'Manage Admins', icon: Users, show: isMainAdmin },
               { id: 'activity', label: 'Activity Log', icon: Activity, show: isPrivileged },
             ]
@@ -1260,8 +1188,8 @@ export const AdminPage: React.FC = () => {
                 </span>
               </div>
 
-              {/* Stage Chips — shown ONLY under My Projects and Main Overview */}
-              {(poolView === 'mine' || poolView === 'all_master') && (
+              {/* Stage Chips — shown under My Projects, Assigned to Me, and Main Overview */}
+              {(poolView === 'mine' || poolView === 'manager_assigned' || poolView === 'all_master') && (
                 <div className="flex flex-wrap gap-1.5 mb-5">
                   <button
                     type="button"
@@ -1287,7 +1215,20 @@ export const AdminPage: React.FC = () => {
                 </div>
               )}
 
-              {enquiries.length === 0 ? (
+              {loadingList && enquiries.length === 0 ? (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  <div className="lg:col-span-4">
+                    <ProjectQueueSkeleton count={4} />
+                  </div>
+                  <div className="lg:col-span-8 rounded-3xl border border-slate-200 bg-white p-8 shadow-soft">
+                    <BrandLoader
+                      compact
+                      title="Loading projects..."
+                      subtitle="Fetching the latest briefs, matches, and billing updates."
+                    />
+                  </div>
+                </div>
+              ) : enquiries.length === 0 ? (
                 <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center">
                   <Inbox className="h-8 w-8 text-slate-300 mx-auto mb-2" />
                   <p className="text-sm font-semibold text-navy-900">No projects in this list right now.</p>
@@ -1298,7 +1239,9 @@ export const AdminPage: React.FC = () => {
                         ? 'Dropped projects from other admins will appear here.'
                         : poolView === 'transfers'
                           ? 'Incoming transfer requests addressed to you appear here.'
-                          : 'Accept a project from "All Available" to start working on it.'}
+                          : poolView === 'manager_assigned'
+                            ? 'Customers assigned to you through the round-robin cycle will appear here.'
+                            : 'Accept a project from "All Available" to start working on it.'}
                   </p>
                 </div>
               ) : (
@@ -1349,7 +1292,13 @@ export const AdminPage: React.FC = () => {
                             )}
                             {item.is_matched_queue && (
                               <span className="rounded-full bg-brand-50 border border-brand-200 px-2 py-0.5 text-[10px] font-semibold text-brand-700 inline-flex items-center gap-1">
-                                <Sparkles className="h-2.5 w-2.5" /> Matched
+                                <Sparkles className="h-2.5 w-2.5" />
+                                {item.match_tier === 'institution' ? 'School/College Match' : 'Area Match'}
+                              </span>
+                            )}
+                            {isPrivileged && item.assigned_manager_display && (
+                              <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 inline-flex items-center gap-1">
+                                <UserCheck className="h-2.5 w-2.5" /> Mgr: {item.assigned_manager_display.split(' (')[0]}
                               </span>
                             )}
                             {item.area_name && (
@@ -1374,16 +1323,25 @@ export const AdminPage: React.FC = () => {
                               {selected.pool_status === 'dropped'
                                 ? 'Dropped Project Available'
                                 : selected.is_matched_queue
-                                  ? 'Matched to Your School / College or Area'
+                                  ? selected.match_tier === 'institution'
+                                    ? 'Matched to School / College'
+                                    : 'Matched to Area / Locality'
                                   : 'New Project Available'}
                             </p>
                             <p className="text-sm font-bold text-navy-900">
                               {selected.pool_status === 'dropped'
                                 ? `Dropped by @${selected.dropped_by_username}${selected.dropped_reason ? ` — "${selected.dropped_reason}"` : ''}`
                                 : selected.is_matched_queue
-                                  ? 'Only matching sub-admin(s) can see this right now. Accept it, or Reject to pass it on.'
+                                  ? selected.match_tier === 'institution'
+                                    ? 'Reserved for matching School/College sub-admin(s) first. Accept it, or Reject to pass it on.'
+                                    : 'Reserved for matching Area sub-admin(s) first. Accept it, or Reject to pass it on.'
                                   : 'Review the brief below and accept it to move it into your private My Projects list.'}
                             </p>
+                            {isPrivileged && selected.is_matched_queue && selected.matched_admin_names && selected.matched_admin_names.length > 0 && (
+                              <p className="text-xs text-brand-800 mt-1">
+                                Visible right now to: <strong>{selected.matched_admin_names.join(', ')}</strong>
+                              </p>
+                            )}
                           </div>
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
                             {selected.is_matched_queue && (
@@ -2088,181 +2046,6 @@ export const AdminPage: React.FC = () => {
             </div>
           )}
 
-          {/* ================= TAB: DIRECT CONTACTS (MAIN ONLY) ================= */}
-          {tab === 'contacts' && isMainAdmin && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft">
-                <h2 className="font-display text-xl font-bold text-navy-900 mb-2 flex items-center gap-2">
-                  <PhoneCall className="h-5 w-5 text-brand-600" /> Add Direct Contact
-                </h2>
-                <p className="text-xs text-slate-600 mb-5 leading-relaxed">
-                  Only Main Admin can manage these numbers. Active numbers appear right after a customer&apos;s Project ID so they can call or WhatsApp directly to fast-track review.
-                </p>
-                <form onSubmit={handleAddContact} className="space-y-3.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-navy-900 mb-1">Name / Label</label>
-                    <input
-                      type="text"
-                      value={contactLabelInput}
-                      onChange={(e) => setContactLabelInput(e.target.value)}
-                      placeholder="e.g. Project Coordinator / Hardware Lead"
-                      className={fieldCls}
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-navy-900 mb-1">Phone Number</label>
-                    <input
-                      type="tel"
-                      value={contactPhoneInput}
-                      onChange={(e) => setContactPhoneInput(e.target.value)}
-                      placeholder="e.g. +91 98765 43210"
-                      className={fieldCls}
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-navy-900 mb-1">Short Note (Optional)</label>
-                    <input
-                      type="text"
-                      value={contactNoteInput}
-                      onChange={(e) => setContactNoteInput(e.target.value)}
-                      placeholder="e.g. 9 AM – 9 PM · Fastest reply on WhatsApp"
-                      className={fieldCls}
-                    />
-                  </div>
-                  <label className="flex items-center gap-2 text-xs font-semibold text-navy-900 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={contactWaInput}
-                      onChange={(e) => setContactWaInput(e.target.checked)}
-                      className="accent-brand-600"
-                    />
-                    Show one-tap WhatsApp button (pre-filled with Project ID)
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={savingContact}
-                    className="w-full rounded-full bg-brand-600 py-3 text-sm font-bold text-white shadow-blue-glow hover:bg-brand-700 disabled:opacity-60"
-                  >
-                    {savingContact ? 'Saving...' : 'Add Contact Number'}
-                  </button>
-                </form>
-              </div>
-
-              <div className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 sm:p-7 shadow-soft">
-                <h2 className="font-display text-xl font-bold text-navy-900 mb-4">
-                  Post-Submission Contacts ({contactList.length})
-                </h2>
-                <div className="space-y-3">
-                  {contactList.map((c) => {
-                    const isEditing = editingContactId === c.id;
-                    return (
-                      <div key={c.id} className="rounded-2xl border border-slate-200 bg-skywash-50 p-4 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-navy-900">{c.label}</span>
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${
-                                  c.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
-                                }`}
-                              >
-                                {c.is_active ? 'Visible' : 'Hidden'}
-                              </span>
-                              {c.whatsapp_enabled && (
-                                <span className="rounded-full bg-white border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                                  WhatsApp
-                                </span>
-                              )}
-                            </div>
-                            <p className="font-mono text-xs font-semibold text-brand-700 mt-1">{c.phone}</p>
-                            {c.note && <p className="text-[11px] text-slate-500 mt-0.5">{c.note}</p>}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => (isEditing ? setEditingContactId(null) : startEditContact(c))}
-                              className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-white px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50"
-                            >
-                              <Pencil className="h-3.5 w-3.5" /> {isEditing ? 'Close' : 'Edit'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleContactActive(c)}
-                              className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-amber-300"
-                            >
-                              {c.is_active ? 'Hide' : 'Show'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteContact(c.id)}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:border-rose-300 hover:text-rose-600"
-                              title="Delete contact"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {isEditing && (
-                          <div className="border-t border-slate-200 pt-3 bg-white rounded-xl p-4 space-y-2.5">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <input
-                                type="text"
-                                value={editContactDraft.label}
-                                onChange={(e) => setEditContactDraft((d) => ({ ...d, label: e.target.value }))}
-                                placeholder="Label"
-                                className={fieldCls}
-                              />
-                              <input
-                                type="tel"
-                                value={editContactDraft.phone}
-                                onChange={(e) => setEditContactDraft((d) => ({ ...d, phone: e.target.value }))}
-                                placeholder="Phone number"
-                                className={fieldCls}
-                              />
-                            </div>
-                            <input
-                              type="text"
-                              value={editContactDraft.note}
-                              onChange={(e) => setEditContactDraft((d) => ({ ...d, note: e.target.value }))}
-                              placeholder="Optional note"
-                              className={fieldCls}
-                            />
-                            <label className="flex items-center gap-2 text-xs font-semibold text-navy-900 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={editContactDraft.whatsappEnabled}
-                                onChange={(e) =>
-                                  setEditContactDraft((d) => ({ ...d, whatsappEnabled: e.target.checked }))
-                                }
-                                className="accent-brand-600"
-                              />
-                              Enable WhatsApp button
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => handleSaveContactEdit(c.id)}
-                              className="rounded-full bg-brand-600 px-5 py-2 text-xs font-bold text-white hover:bg-brand-700"
-                            >
-                              Save Changes
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {contactList.length === 0 && (
-                    <p className="text-sm text-slate-500 py-8 text-center">
-                      No direct contact numbers added yet. Once you add one, customers will see it right after their Project ID.
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* ================= TAB 3: MANAGE ADMINS (MAIN ONLY) ================= */}
           {tab === 'admins' && isMainAdmin && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -2302,6 +2085,27 @@ export const AdminPage: React.FC = () => {
                   <div>
                     <label className="block text-xs font-semibold text-navy-900 mb-1">Display Name</label>
                     <input type="text" value={newDisplayName} onChange={(e) => setNewDisplayName(e.target.value)} placeholder="e.g. Rahul" className={fieldCls} required />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1">Phone Number</label>
+                      <input type="tel" value={newAdminPhone} onChange={(e) => setNewAdminPhone(e.target.value)} placeholder="+91 98765 43210" className={fieldCls} required />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-navy-900 mb-1">Email ID</label>
+                      <input type="email" value={newAdminEmail} onChange={(e) => setNewAdminEmail(e.target.value)} placeholder="rahul@example.com" className={fieldCls} required />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-navy-900 mb-1">Available / Free Hours Everyday</label>
+                    <input
+                      type="text"
+                      value={newAdminFreeHours}
+                      onChange={(e) => setNewAdminFreeHours(e.target.value)}
+                      placeholder="e.g. 6:00 PM – 9:30 PM daily"
+                      className={fieldCls}
+                      required
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-navy-900 mb-1">Username</label>
@@ -2409,6 +2213,25 @@ export const AdminPage: React.FC = () => {
                             <p className="text-[11px] text-slate-500 mt-1">
                               Last login: {adm.last_login_at ? new Date(adm.last_login_at).toLocaleString() : 'Never'}
                             </p>
+                            {(adm.phone || adm.email || adm.free_hours) && (
+                              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                                {adm.phone && (
+                                  <span className="inline-flex items-center gap-1 font-mono font-semibold">
+                                    <Phone className="h-3 w-3 text-slate-400" /> {adm.phone}
+                                  </span>
+                                )}
+                                {adm.email && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Mail className="h-3 w-3 text-slate-400" /> {adm.email}
+                                  </span>
+                                )}
+                                {adm.free_hours && (
+                                  <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                                    <Clock className="h-3 w-3" /> {adm.free_hours}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             {(assignedInstList.length > 0 || assignedAreaList.length > 0) && (
                               <div className="flex flex-wrap gap-1.5 mt-2">
                                 {assignedInstList.map((inst) => (
@@ -2431,7 +2254,7 @@ export const AdminPage: React.FC = () => {
                                 onClick={() => (isEditingThis ? setEditingAdminId(null) : startEditAdmin(adm))}
                                 className="rounded-full border border-brand-200 bg-white px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50"
                               >
-                                {isEditingThis ? 'Close' : 'Edit Coverage'}
+                                {isEditingThis ? 'Close' : 'Edit Profile'}
                               </button>
                               <button type="button" onClick={() => handleResetPassword(adm)} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-brand-300">
                                 <KeyRound className="h-3.5 w-3.5" /> Reset
@@ -2446,15 +2269,33 @@ export const AdminPage: React.FC = () => {
                           )}
                         </div>
 
-                        {/* Inline Edit Coverage & Role Drawer */}
+                        {/* Inline Edit Profile, Coverage & Role Drawer */}
                         {isEditingThis && adm.role !== 'main' && (
                           <div className="border-t border-slate-200 pt-3 space-y-3 bg-white rounded-xl p-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">Display Name</label>
+                                <input type="text" value={editDisplayName} onChange={(e) => setEditDisplayName(e.target.value)} className={fieldCls} />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">Role</label>
+                                <select value={editRole} onChange={(e) => setEditRole(e.target.value as 'admin' | 'manager')} className={fieldCls}>
+                                  <option value="admin">Sub-Admin</option>
+                                  <option value="manager">Manager Admin</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">Phone Number</label>
+                                <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="+91 98765 43210" className={fieldCls} />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">Email ID</label>
+                                <input type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} placeholder="name@example.com" className={fieldCls} />
+                              </div>
+                            </div>
                             <div>
-                              <label className="block text-[11px] font-bold text-slate-600 mb-1">Role</label>
-                              <select value={editRole} onChange={(e) => setEditRole(e.target.value as 'admin' | 'manager')} className={fieldCls}>
-                                <option value="admin">Sub-Admin</option>
-                                <option value="manager">Manager Admin</option>
-                              </select>
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">Available / Free Hours Everyday</label>
+                              <input type="text" value={editFreeHours} onChange={(e) => setEditFreeHours(e.target.value)} placeholder="e.g. 6:00 PM – 9:30 PM daily" className={fieldCls} />
                             </div>
                             {editRole === 'admin' && (
                               <>
