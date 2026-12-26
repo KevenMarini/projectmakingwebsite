@@ -584,17 +584,37 @@ app.get(
 
     const annotate = (row) => {
       const state = computeMatchState(row, subAdmins);
-      const matchedToMe =
+      const myMatchedInst =
         !isPrivileged &&
         state.isRestrictedToMatched &&
-        state.activeMatchedAdmins.some((a) => Number(a.id) === myUid);
+        state.activeInstMatches.some((a) => Number(a.id) === myUid);
+      const myMatchedArea =
+        !isPrivileged &&
+        state.isRestrictedToMatched &&
+        state.activeAreaMatches.some((a) => Number(a.id) === myUid);
+      const matchedToMe = myMatchedInst || myMatchedArea;
+      const myMatchTier =
+        myMatchedInst && myMatchedArea
+          ? 'both'
+          : myMatchedInst
+            ? 'institution'
+            : myMatchedArea
+              ? 'area'
+              : '';
+      const matchedAdminDetails = state.activeMatchedAdmins.map((a) => {
+        const hitInst = state.activeInstMatches.some((x) => Number(x.id) === Number(a.id));
+        const hitArea = state.activeAreaMatches.some((x) => Number(x.id) === Number(a.id));
+        const via = hitInst && hitArea ? 'School/College & Area' : hitInst ? 'School/College' : 'Area';
+        return `${a.display_name} (@${a.username} — ${via})`;
+      });
       const effectiveMgr = getEffectiveManager(row, activeManagers);
       const assignedToMyManager = Boolean(effectiveMgr && Number(effectiveMgr.id) === myUid);
       return {
         row,
         ps: state.ps,
         matchTier: state.matchTier,
-        matchedAdmins: state.activeMatchedAdmins,
+        myMatchTier,
+        matchedAdminDetails,
         isRestrictedToMatched: state.isRestrictedToMatched,
         matchedToMe,
         effectiveMgr,
@@ -636,7 +656,7 @@ app.get(
     });
 
     const enriched = await Promise.all(
-      filtered.map(async ({ row, ps, matchTier, matchedAdmins, isRestrictedToMatched, effectiveMgr }) => {
+      filtered.map(async ({ row, ps, matchTier, myMatchTier, matchedAdminDetails, isRestrictedToMatched, effectiveMgr }) => {
         const [attachments, emailLogs, updates, bill] = await Promise.all([
           store.listAttachmentsForEnquiry(row.id),
           store.listEmailLogsForEnquiry(row.id),
@@ -646,8 +666,9 @@ app.get(
         return {
           ...row,
           pool_status: ps,
-          match_tier: matchTier,
-          matched_admin_names: matchedAdmins.map((a) => `${a.display_name} (@${a.username})`),
+          match_tier: isPrivileged ? matchTier : myMatchTier || matchTier,
+          my_match_tier: myMatchTier,
+          matched_admin_names: matchedAdminDetails,
           is_matched_queue: isRestrictedToMatched,
           assigned_manager_display: effectiveMgr ? `${effectiveMgr.display_name} (@${effectiveMgr.username})` : '',
           attachments,

@@ -183,6 +183,7 @@ interface EnquiryRecord {
   area_name?: string;
   passed_on?: boolean | number;
   match_tier?: 'both' | 'institution' | 'area' | '';
+  my_match_tier?: 'both' | 'institution' | 'area' | '';
   matched_admin_names?: string[];
   is_matched_queue?: boolean;
   assigned_manager_display?: string;
@@ -1290,14 +1291,14 @@ export const AdminPage: React.FC = () => {
                                 Transfer → @{item.transfer_to_username}
                               </span>
                             )}
-                            {item.is_matched_queue && (
+                            {item.is_matched_queue && (item.match_tier === 'institution' || item.match_tier === 'both') && (
                               <span className="rounded-full bg-brand-50 border border-brand-200 px-2 py-0.5 text-[10px] font-semibold text-brand-700 inline-flex items-center gap-1">
-                                <Sparkles className="h-2.5 w-2.5" />
-                                {item.match_tier === 'both'
-                                  ? 'School/College & Area Match'
-                                  : item.match_tier === 'institution'
-                                    ? 'School/College Match'
-                                    : 'Area Match'}
+                                <Sparkles className="h-2.5 w-2.5" /> School/College Match
+                              </span>
+                            )}
+                            {item.is_matched_queue && (item.match_tier === 'area' || item.match_tier === 'both') && (
+                              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 inline-flex items-center gap-1">
+                                <MapPin className="h-2.5 w-2.5" /> Area Match
                               </span>
                             )}
                             {isPrivileged && item.assigned_manager_display && (
@@ -1341,8 +1342,22 @@ export const AdminPage: React.FC = () => {
                                   ? 'Visible simultaneously to all sub-admins matching by School/College or Area. Accept it, or Reject to pass it on.'
                                   : 'Review the brief below and accept it to move it into your private My Projects list.'}
                             </p>
+                            {selected.is_matched_queue && (
+                              <div className="flex flex-wrap gap-1.5 mt-2">
+                                {(selected.match_tier === 'institution' || selected.match_tier === 'both') && (
+                                  <span className="rounded-full bg-white border border-brand-200 px-2.5 py-0.5 text-[11px] font-semibold text-brand-700 inline-flex items-center gap-1">
+                                    <Sparkles className="h-3 w-3" /> School/College: {selected.organization || 'Matched'}
+                                  </span>
+                                )}
+                                {(selected.match_tier === 'area' || selected.match_tier === 'both') && (
+                                  <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
+                                    <MapPin className="h-3 w-3" /> Area: {selected.area_name || 'Matched'}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             {isPrivileged && selected.is_matched_queue && selected.matched_admin_names && selected.matched_admin_names.length > 0 && (
-                              <p className="text-xs text-brand-800 mt-1">
+                              <p className="text-xs text-brand-800 mt-1.5">
                                 Visible right now to: <strong>{selected.matched_admin_names.join(', ')}</strong>
                               </p>
                             )}
